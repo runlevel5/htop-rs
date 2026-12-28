@@ -152,8 +152,7 @@ impl<'r, 'c> FieldWriter<'r, 'c> {
             ProcessField::Pgrp => self.id(p.pgrp),
             ProcessField::Session => self.id(p.session),
             ProcessField::Tpgid => self.id(p.tpgid),
-            // A userland thread's group is its main process, its parent
-            ProcessField::Tgid => self.id(if p.is_userland_thread { p.ppid } else { p.pid }),
+            ProcessField::Tgid => self.id(p.thread_group()),
             ProcessField::StUid => self.right(p.uid, self.ctx.field_widths.uid_digits),
             _ => return false,
         }
@@ -375,9 +374,8 @@ impl<'r, 'c> FieldWriter<'r, 'c> {
             ProcessField::Cminflt => self.count(p.cminflt),
             #[cfg(target_os = "linux")]
             ProcessField::Cmajflt => self.count(p.cmajflt),
-            // A side that could not be read is NaN, so the sum shows N/A too
             #[cfg(target_os = "linux")]
-            ProcessField::IORate => self.rate(p.io_rate_read_bps + p.io_rate_write_bps),
+            ProcessField::IORate => self.rate(p.total_io_rate()),
             #[cfg(target_os = "linux")]
             ProcessField::IOReadRate => self.rate(p.io_rate_read_bps),
             #[cfg(target_os = "linux")]
@@ -418,8 +416,8 @@ impl<'r, 'c> FieldWriter<'r, 'c> {
             // The kernel's TASK_COMM_LEN - 1
             ProcessField::ProcComm => self.left(p.comm.as_deref().unwrap_or("?"), 15),
             ProcessField::ProcExe => match p.exe.as_deref() {
-                Some(exe) => {
-                    let basename = exe.rsplit('/').next().unwrap_or(exe);
+                Some(_) => {
+                    let basename = p.exe_basename().unwrap_or_default();
                     print_left_aligned(self.str, self.ctx.basename_color, basename, 15);
                 }
                 None => {
@@ -446,10 +444,7 @@ impl<'r, 'c> FieldWriter<'r, 'c> {
             ProcessField::Container => self.left(p.container_short.as_deref().unwrap_or("/"), 9),
             #[cfg(target_os = "linux")]
             ProcessField::IsContainer => {
-                if p.container_short
-                    .as_deref()
-                    .is_some_and(|s| !s.is_empty() && s != "/")
-                {
+                if p.is_in_container() {
                     self.plain("YES  ");
                 } else {
                     self.dim("NO   ");
