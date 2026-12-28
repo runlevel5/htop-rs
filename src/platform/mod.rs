@@ -19,8 +19,11 @@ mod darwin;
 #[cfg(target_os = "macos")]
 pub mod darwin_bg_scanner;
 
-// Cross-platform background scanner framework
-#[cfg(unix)]
+#[cfg(target_os = "aix")]
+mod aix;
+
+// Background scanner framework shared by the Linux and macOS scanners
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 pub mod bg_scanner;
 
 /// Initialize platform-specific resources
@@ -33,7 +36,11 @@ pub fn init() -> Result<()> {
     {
         darwin::init()
     }
-    #[cfg(not(any(target_os = "linux", target_os = "macos")))]
+    #[cfg(target_os = "aix")]
+    {
+        aix::init()
+    }
+    #[cfg(not(any(target_os = "linux", target_os = "macos", target_os = "aix")))]
     {
         Ok(())
     }
@@ -49,13 +56,20 @@ pub fn done() {
     {
         darwin::done();
     }
+    #[cfg(target_os = "aix")]
+    {
+        aix::done();
+    }
 }
 
 /// Get UID for a username
 pub fn get_uid_for_username(name: &str) -> Option<u32> {
     #[cfg(unix)]
     {
-        uzers::get_user_by_name(name).map(|u| u.uid())
+        nix::unistd::User::from_name(name)
+            .ok()
+            .flatten()
+            .map(|u| u.uid.as_raw())
     }
     #[cfg(not(unix))]
     {
@@ -74,6 +88,10 @@ pub fn scan_processes(machine: &mut Machine) {
     {
         darwin::scan_processes_with_settings(machine, machine.update_process_names);
     }
+    #[cfg(target_os = "aix")]
+    {
+        aix::scan_processes(machine);
+    }
 }
 
 /// Scan memory statistics
@@ -86,6 +104,10 @@ pub fn scan_memory(machine: &mut Machine) {
     {
         darwin::scan_memory(machine);
     }
+    #[cfg(target_os = "aix")]
+    {
+        aix::scan_memory(machine);
+    }
 }
 
 /// Scan CPU statistics
@@ -97,6 +119,10 @@ pub fn scan_cpu(machine: &mut Machine) {
     #[cfg(target_os = "macos")]
     {
         darwin::scan_cpu(machine);
+    }
+    #[cfg(target_os = "aix")]
+    {
+        aix::scan_cpu(machine);
     }
 }
 
@@ -114,6 +140,10 @@ pub fn scan_cpu_frequency(machine: &mut Machine) {
         // macOS doesn't provide per-CPU frequency info
         // Frequency is set to 0.0 (N/A) in darwin.rs
     }
+    #[cfg(not(any(target_os = "linux", target_os = "macos")))]
+    {
+        let _ = machine;
+    }
 }
 
 /// Scan disk IO statistics
@@ -126,6 +156,10 @@ pub fn scan_disk_io(machine: &mut Machine) {
     {
         // TODO: macOS disk IO statistics
         let _ = machine;
+    }
+    #[cfg(target_os = "aix")]
+    {
+        aix::scan_disk_io(machine);
     }
 }
 
@@ -140,6 +174,10 @@ pub fn scan_network_io(machine: &mut Machine) {
         // TODO: macOS network IO statistics
         let _ = machine;
     }
+    #[cfg(target_os = "aix")]
+    {
+        aix::scan_network_io(machine);
+    }
 }
 
 /// Scan file descriptor statistics
@@ -152,6 +190,10 @@ pub fn scan_file_descriptors(machine: &mut Machine) {
     {
         darwin::scan_file_descriptors(machine);
     }
+    #[cfg(target_os = "aix")]
+    {
+        aix::scan_file_descriptors(machine);
+    }
 }
 
 /// Get system information (hostname, kernel version, etc.)
@@ -163,6 +205,10 @@ pub fn get_system_info(machine: &mut Machine) {
     #[cfg(target_os = "macos")]
     {
         darwin::get_system_info(machine);
+    }
+    #[cfg(target_os = "aix")]
+    {
+        aix::get_system_info(machine);
     }
 }
 

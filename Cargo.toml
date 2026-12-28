@@ -2,7 +2,7 @@
 name = "htop-rs"
 version = "0.2.1"
 edition = "2024"
-rust-version = "1.100.0"
+rust-version = "1.88"
 authors = ["Trung Lê"]
 description = "A Rust port of htop - an interactive process viewer"
 license = "GPL-2.0-or-later"
@@ -24,21 +24,19 @@ anyhow = "1.0.104"
 # Time handling
 chrono = "0.4.45"
 
-# User/group information
-uzers = "0.12.2"
-
 # Bitflags for scan flags
 bitflags = "2.13"
 os_info = "3.15"
 
+# Parallel background scanning
+rayon = "1.12"
+
 # Platform-specific dependencies
 [target.'cfg(target_os = "linux")'.dependencies]
 procfs = "0.18.0"
-rayon = "1.12"
 
 [target.'cfg(target_os = "macos")'.dependencies]
 libc = "1.0.0-alpha.5"
-rayon = "1.12"
 
 [target.'cfg(unix)'.dependencies]
 nix = { version = "0.31.3", features = ["signal", "user", "process", "resource"] }
@@ -65,6 +63,16 @@ lto = true
 codegen-units = 1
 panic = "abort"
 strip = true
+
+# AIX release builds (`cargo build --profile release-aix`).
+# The IBM Open SDK for Rust (1.98) crashes during LTO, and stripping removes
+# the metadata section that proc-macro libraries need on AIX.
+[profile.release-aix]
+inherits = "release"
+lto = false
+
+[profile.release-aix.build-override]
+strip = false
 
 # Profiling: optimized but with debug symbols
 [profile.profiling]

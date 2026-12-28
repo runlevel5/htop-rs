@@ -53,7 +53,7 @@ cargo build --release
 
 ### Dependencies
 
-- Rust 1.100.0+
+- Rust 1.88+
 
 No external libraries required - htop-rs uses a pure Rust terminal implementation.
 
@@ -99,7 +99,19 @@ See [TODO.md](TODO.md) for the full list.
 |----------|--------|
 | Linux    | Primary target, most complete |
 | macOS    | Supported, some features limited |
+| IBM AIX  | Supported on AIX 7.3 (POWER), some features limited |
 | FreeBSD  | Planned (see TODO.md) |
+
+### AIX notes
+
+- Build with the IBM Open SDK for Rust on AIX in 64-bit mode (`OBJECT_MODE=64`). Use the `release-aix` profile for optimised builds, which works around SDK bugs with LTO and stripped proc-macros:
+
+  ```sh
+  cargo build --profile release-aix
+  ```
+- Process data comes from `getprocs64()`/`getthrds64()`/`getargs()` and system statistics from libperfstat. The struct layouts are pinned by compile-time checks; `tools/aix_layout.c` prints the layouts of the running release for comparison.
+- On SMT systems AIX accounts process CPU time by PURR, so a process saturating one logical CPU shows its share of the physical core in `CPU%`, while the per-CPU meters use logical clock ticks like `vmstat`.
+- Not available yet: per-thread rows, the executable path and working directory of processes, and the file descriptor meter.
 
 ## Contributing
 

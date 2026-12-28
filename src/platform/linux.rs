@@ -1081,9 +1081,10 @@ fn scan_cpu_frequency_from_cpuinfo(machine: &mut Machine) {
             line.split(':').nth(1).and_then(|v| v.trim().parse().ok())
         } else if line.starts_with("clock") && line.contains("MHz") {
             // PowerPC: "clock : 3000.000MHz"
-            line.split(':')
-                .nth(1)
-                .and_then(|v| v.trim().trim_suffix("MHz").parse().ok())
+            line.split(':').nth(1).and_then(|v| {
+                let v = v.trim();
+                v.strip_suffix("MHz").unwrap_or(v).parse().ok()
+            })
         } else {
             None
         };
@@ -1581,11 +1582,10 @@ pub fn filter_cgroup_name(cgroup: &str) -> String {
     // Remove common prefixes and compress the path
     // Remove leading /, then the common patterns to compress
     // (from C htop CGroupUtils.c): "system.slice/" and "user.slice/" prefixes
-    let mut result = cgroup
-        .trim_prefix('/')
-        .trim_prefix("system.slice/")
-        .trim_prefix("user.slice/")
-        .to_string();
+    let s = cgroup.strip_prefix('/').unwrap_or(cgroup);
+    let s = s.strip_prefix("system.slice/").unwrap_or(s);
+    let s = s.strip_prefix("user.slice/").unwrap_or(s);
+    let mut result = s.to_string();
 
     // Truncate .service suffix
     if let Some(pos) = result.find(".service") {

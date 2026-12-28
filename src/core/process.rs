@@ -259,6 +259,7 @@ pub enum ProcessField {
 impl ProcessField {
     /// Get all process fields for the current platform
     pub fn all() -> Vec<ProcessField> {
+        #[allow(unused_mut)] // only extended on platforms with extra fields
         let mut fields = vec![
             // Common fields (all platforms)
             ProcessField::Pid,
@@ -2959,7 +2960,7 @@ impl ProcessList {
     /// Toggle tag on a process
     pub fn toggle_tag(&mut self, pid: i32) {
         if let Some(process) = self.get_mut(pid) {
-            process.tagged.toggle();
+            process.tagged = !process.tagged;
         }
     }
 

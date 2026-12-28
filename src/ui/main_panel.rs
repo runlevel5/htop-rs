@@ -907,7 +907,7 @@ impl MainPanel {
                 // C htop shows "(no tty) " for processes without a terminal
                 if let Some(tty) = process.tty_name.as_deref() {
                     // Strip /dev/ prefix if present (matching C htop)
-                    let name = tty.trim_prefix("/dev/");
+                    let name = tty.strip_prefix("/dev/").unwrap_or(tty);
                     let attr = if is_shadowed {
                         shadow_color
                     } else {
@@ -1167,7 +1167,22 @@ impl MainPanel {
             }
             ProcessField::SchedulerPolicy => {
                 // SCHED: scheduler policy (6 chars)
+                // AIX scheduler policies from sched.h
+                #[cfg(target_os = "aix")]
+                let policy_str = match process.scheduling_policy {
+                    0 => "OTHER", // SCHED_OTHER
+                    1 => "FIFO",  // SCHED_FIFO
+                    2 => "RR",    // SCHED_RR
+                    3 => "LOCAL", // SCHED_LOCAL
+                    4 => "GLOBL", // SCHED_GLOBAL
+                    5 => "FIFO2", // SCHED_FIFO2
+                    6 => "FIFO3", // SCHED_FIFO3
+                    7 => "FIFO4", // SCHED_FIFO4
+                    -1 => "N/A",
+                    _ => "???",
+                };
                 // Linux scheduler policies from sched.h
+                #[cfg(not(target_os = "aix"))]
                 let policy_str = match process.scheduling_policy {
                     0 => "OTHER", // SCHED_OTHER / SCHED_NORMAL
                     1 => "FIFO",  // SCHED_FIFO
@@ -2083,7 +2098,7 @@ impl MainPanel {
 
     /// Toggle cursor following mode
     pub fn toggle_following(&mut self, machine: &Machine) {
-        self.following.toggle();
+        self.following = !self.following;
         if self.following {
             // Store the current selected PID to follow
             self.following_pid = self.get_selected_pid(machine);
@@ -2156,7 +2171,7 @@ impl MainPanel {
 
     /// Toggle wrap command display
     pub fn toggle_wrap_command(&mut self) {
-        self.wrap_command.toggle();
+        self.wrap_command = !self.wrap_command;
     }
 
     /// Start incremental PID search
