@@ -188,41 +188,25 @@ impl ScreenManager {
     fn apply_sort_field(&mut self, machine: &mut Machine, field: ProcessField) {
         let screen = &mut self.settings.screens[self.settings.active_screen];
 
-        // Track final sort direction for immediate sort
-        let sort_descending: bool;
-        let mut rebuild_tree = false;
-
-        if screen.tree_view && screen.tree_view_always_by_pid {
-            // In tree view with treeViewAlwaysByPID: disable tree view first
-            screen.tree_view = false;
-            screen.sort_key = field;
-            screen.direction = if field.default_sort_desc() { -1 } else { 1 };
-            sort_descending = screen.direction < 0;
+        // The same field flips the direction; a new one sorts by it in its
+        // default direction (which leaves an always-by-PID tree)
+        let was_tree = screen.tree_view;
+        if screen.tree_view && !screen.tree_view_always_by_pid && field == screen.tree_sort_key {
+            screen.tree_direction = -screen.tree_direction;
+        } else if !screen.tree_view && field == screen.sort_key {
+            screen.direction = -screen.direction;
+        } else {
+            screen.set_sort_key(field);
+        }
+        let rebuild_tree = screen.tree_view;
+        let sort_descending = if rebuild_tree {
+            screen.tree_direction < 0
+        } else {
+            screen.direction < 0
+        };
+        if was_tree && !rebuild_tree {
             self.settings.tree_view = false;
             self.main_panel.tree_view = false;
-        } else if screen.tree_view {
-            // In tree view (not always-by-PID): update tree_sort_key
-            if field == screen.tree_sort_key {
-                // Same field: invert direction
-                screen.tree_direction = -screen.tree_direction;
-            } else {
-                // Different field: set new field with default direction
-                screen.tree_sort_key = field;
-                screen.tree_direction = if field.default_sort_desc() { -1 } else { 1 };
-            }
-            sort_descending = screen.tree_direction < 0;
-            rebuild_tree = true;
-        } else {
-            // Not in tree view: use regular sort_key
-            if field == screen.sort_key {
-                // Same field: invert direction
-                screen.direction = -screen.direction;
-            } else {
-                // Different field: set new field with default direction
-                screen.sort_key = field;
-                screen.direction = if field.default_sort_desc() { -1 } else { 1 };
-            }
-            sort_descending = screen.direction < 0;
         }
 
         // Sync to machine and settings
@@ -785,16 +769,9 @@ impl ScreenManager {
         // Set check_deleted_libs from highlight_deleted_exe setting
         machine.check_deleted_libs = self.settings.highlight_deleted_exe;
 
-        // Sort the way the active screen is configured, as switching screens
-        // does; without this the first screen kept the built-in CPU% sort
-        // until the user changed it
-        {
-            let screen = &self.settings.screens[self.settings.active_screen];
-            machine.sort_key = screen.sort_key;
-            machine.sort_descending = screen.direction < 0;
-            self.settings.sort_key = Some(screen.sort_key);
-            self.settings.sort_descending = screen.direction < 0;
-        }
+        // Start with the active screen's columns, tree view and sort; without
+        // this the first screen kept the built-in defaults
+        self.apply_active_screen(machine);
 
         // Initial scan BEFORE layout so we know actual CPU count for meter heights.
         // The first table scan is waited for so the screen starts populated.
@@ -826,7 +803,7 @@ impl ScreenManager {
 
         // Build tree if starting in tree view mode
         if self.settings.tree_view {
-            if !self.settings.all_branches_collapsed {
+            if !self.settings.current_screen().all_branches_collapsed {
                 machine.processes.expand_all();
             }
             let (sort_key, ascending) = self.get_tree_sort_settings();
@@ -1547,31 +1524,38 @@ impl ScreenManager {
         }
 
         self.settings.active_screen = index;
+        self.apply_active_screen(machine);
+        self.order_for_active_screen(machine);
+    }
 
-        // Update main panel with new screen's fields
-        let screen = &self.settings.screens[index];
+    /// Make the panel, the global settings and the machine follow the active
+    /// screen: its columns, tree view and sort. Startup, screen switches and
+    /// Setup all go through here so these copies cannot drift apart.
+    fn apply_active_screen(&mut self, machine: &mut Machine) {
+        let screen = &self.settings.screens[self.settings.active_screen];
+        let tree_view = screen.tree_view;
+        let sort_key = screen.sort_key;
+        let sort_descending = screen.direction < 0;
         self.main_panel.fields = screen.fields.clone();
-        self.main_panel.tree_view = screen.tree_view;
-
-        // Update global sort settings from the screen
-        self.settings.sort_key = Some(screen.sort_key);
-        self.settings.sort_descending = screen.direction < 0;
-        self.settings.tree_view = screen.tree_view;
-
-        // Update machine sort settings for immediate effect
-        machine.sort_key = screen.sort_key;
-        machine.sort_descending = screen.direction < 0;
-
-        // Rebuild labels for the new columns
+        self.settings.tree_view = tree_view;
+        self.settings.sort_key = Some(sort_key);
+        self.settings.sort_descending = sort_descending;
+        machine.sort_key = sort_key;
+        machine.sort_descending = sort_descending;
         let has_filter = self.main_panel.filter.is_some();
-        self.main_panel.update_labels(screen.tree_view, has_filter);
+        self.main_panel.update_labels(tree_view, has_filter);
+    }
 
-        // Immediately sort and invalidate for instant feedback
-        let ascending = !machine.sort_descending;
-        if screen.tree_view {
-            machine.processes.build_tree(screen.sort_key, ascending);
+    /// Order the process list as the active screen wants it: a tree by its
+    /// tree sort key, or a list by its sort key.
+    fn order_for_active_screen(&mut self, machine: &mut Machine) {
+        if self.settings.tree_view {
+            let (sort_key, ascending) = self.get_tree_sort_settings();
+            machine.processes.build_tree(sort_key, ascending);
         } else {
-            machine.processes.sort_by(screen.sort_key, ascending);
+            machine
+                .processes
+                .sort_by(machine.sort_key, !machine.sort_descending);
         }
         self.main_panel.invalidate_display_list();
     }
@@ -1588,7 +1572,7 @@ impl ScreenManager {
 
         if self.settings.tree_view {
             // Entering tree view
-            if !self.settings.all_branches_collapsed {
+            if !self.settings.current_screen().all_branches_collapsed {
                 // Expand all branches by default (like C htop)
                 machine.processes.expand_all();
             }
@@ -1761,15 +1745,9 @@ impl ScreenManager {
         let mut setup_screen = super::setup::SetupScreen::new(&self.settings);
         setup_screen.run(&mut self.settings, crt, &mut self.header, machine);
 
-        // Sync main panel with current screen's settings (in case they were changed)
-        let screen = &self.settings.screens[self.settings.active_screen];
-        self.main_panel.fields = screen.fields.clone();
-        self.main_panel.tree_view = screen.tree_view;
-        self.settings.tree_view = screen.tree_view;
-
-        // Update function bar labels to reflect tree view state
-        let has_filter = self.main_panel.filter.is_some();
-        self.main_panel.update_labels(screen.tree_view, has_filter);
+        // Follow the screen's settings in case Setup changed them
+        self.apply_active_screen(machine);
+        self.order_for_active_screen(machine);
     }
 
     /// Show user selection menu (like C htop actionFilterByUser)
