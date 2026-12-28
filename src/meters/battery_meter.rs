@@ -7,7 +7,7 @@
 //! The meter receives updates via `merge_expensive_data()`.
 
 use super::meter_bg_scanner::{MeterDataId, MeterExpensiveData};
-use super::{Meter, MeterMode, draw_bar};
+use super::{Meter, MeterArea, MeterMode, draw_bar};
 use crate::core::{Machine, Settings};
 use crate::ui::ColorElement;
 use crate::ui::Crt;
@@ -94,15 +94,8 @@ impl Meter for BatteryMeter {
         }
     }
 
-    fn draw(
-        &mut self,
-        crt: &mut Crt,
-        _machine: &Machine,
-        _settings: &Settings,
-        x: i32,
-        y: i32,
-        width: i32,
-    ) {
+    fn draw(&mut self, crt: &mut Crt, _machine: &Machine, _settings: &Settings, area: MeterArea) {
+        let MeterArea { x, y, width, .. } = area;
         match self.mode {
             MeterMode::Bar => {
                 if !self.available {
@@ -140,9 +133,7 @@ impl Meter for BatteryMeter {
                 let bar_width = width - 3; // Account for "BAT"
                 draw_bar(
                     crt,
-                    x + 3,
-                    y,
-                    bar_width,
+                    MeterArea::row(x + 3, y, bar_width),
                     &[(self.percent, bar_color)],
                     100.0,
                 );

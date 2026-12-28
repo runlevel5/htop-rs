@@ -160,9 +160,6 @@ own; they make the code safer or easier to read.
 - Very long functions: `write_field` (over 900 lines), `show_strace`, the CPU
   meter `draw`, `make_command_str` and `handle_key` (400 to 600 lines each).
   `write_field` splits naturally into one function per field group.
-- Ten meter drawing functions carry `allow(too_many_arguments)`. Most take
-  `crt, x, y, width, height` plus their data; an area struct would cut them
-  down.
 
 ## Verifying Changes
 

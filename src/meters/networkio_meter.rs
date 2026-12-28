@@ -2,7 +2,9 @@
 //!
 //! Displays network receive/transmit rates and packet counts, matching C htop's NetworkIOMeter.
 
-use super::{BarSegment, GraphData, Meter, MeterMode, draw_bar_with_text, draw_graph, draw_led};
+use super::{
+    BarSegment, GraphData, Meter, MeterArea, MeterMode, draw_bar_with_text, draw_graph, draw_led,
+};
 use crate::core::{Machine, Settings};
 use crate::ui::ColorElement;
 use crate::ui::Crt;
@@ -110,15 +112,8 @@ impl Meter for NetworkIOMeter {
         self.transmit_packets = machine.net_io_transmit_packets;
     }
 
-    fn draw(
-        &mut self,
-        crt: &mut Crt,
-        _machine: &Machine,
-        settings: &Settings,
-        x: i32,
-        y: i32,
-        width: i32,
-    ) {
+    fn draw(&mut self, crt: &mut Crt, _machine: &Machine, settings: &Settings, area: MeterArea) {
+        let MeterArea { x, y, .. } = area;
         match self.mode {
             MeterMode::Bar => {
                 // C htop style: single bar with text inside
@@ -162,7 +157,7 @@ impl Meter for NetworkIOMeter {
                     },
                 ];
 
-                draw_bar_with_text(crt, x, y, width, "Net", &segments, 1.0, &text);
+                draw_bar_with_text(crt, area, "Net", &segments, 1.0, &text);
             }
             MeterMode::Text => {
                 // Extract all colors BEFORE with_window to avoid borrow conflicts
@@ -246,7 +241,7 @@ impl Meter for NetworkIOMeter {
                     self.graph_data.record(normalized, settings.delay * 100);
                 }
 
-                draw_graph(crt, x, y, width, self.height(), &self.graph_data, "Network");
+                draw_graph(crt, area, &self.graph_data, "Network");
             }
             MeterMode::Led => {
                 // Format rate values for LED display
@@ -257,14 +252,14 @@ impl Meter for NetworkIOMeter {
                         RateStatus::NoData => "N/A",
                         RateStatus::Data => unreachable!(),
                     };
-                    draw_led(crt, x, y, width, "Network: ", text);
+                    draw_led(crt, area, "Network: ", text);
                 } else {
                     let text = format!(
                         "rx:{}iB/s tx:{}iB/s",
                         Self::human_unit(self.receive_rate),
                         Self::human_unit(self.transmit_rate)
                     );
-                    draw_led(crt, x, y, width, "Network: ", &text);
+                    draw_led(crt, area, "Network: ", &text);
                 }
             }
             MeterMode::StackedGraph => {

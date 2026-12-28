@@ -2,7 +2,7 @@
 //!
 //! Linux-specific meters for displaying CPU, IO, and memory pressure.
 
-use super::{Meter, MeterMode};
+use super::{Meter, MeterArea, MeterMode};
 use crate::core::{Machine, Settings};
 use crate::ui::{ColorElement, Crt};
 
@@ -47,15 +47,8 @@ impl Meter for PressureStallCPUSomeMeter {
 
     fn update(&mut self, _machine: &Machine) {}
 
-    fn draw(
-        &mut self,
-        crt: &mut Crt,
-        _machine: &Machine,
-        _settings: &Settings,
-        x: i32,
-        y: i32,
-        _width: i32,
-    ) {
+    fn draw(&mut self, crt: &mut Crt, _machine: &Machine, _settings: &Settings, area: MeterArea) {
+        let MeterArea { x, y, .. } = area;
         draw_not_implemented(crt, x, y, self.caption());
     }
 
@@ -93,15 +86,8 @@ impl Meter for PressureStallIOSomeMeter {
 
     fn update(&mut self, _machine: &Machine) {}
 
-    fn draw(
-        &mut self,
-        crt: &mut Crt,
-        _machine: &Machine,
-        _settings: &Settings,
-        x: i32,
-        y: i32,
-        _width: i32,
-    ) {
+    fn draw(&mut self, crt: &mut Crt, _machine: &Machine, _settings: &Settings, area: MeterArea) {
+        let MeterArea { x, y, .. } = area;
         draw_not_implemented(crt, x, y, self.caption());
     }
 
@@ -139,15 +125,8 @@ impl Meter for PressureStallIOFullMeter {
 
     fn update(&mut self, _machine: &Machine) {}
 
-    fn draw(
-        &mut self,
-        crt: &mut Crt,
-        _machine: &Machine,
-        _settings: &Settings,
-        x: i32,
-        y: i32,
-        _width: i32,
-    ) {
+    fn draw(&mut self, crt: &mut Crt, _machine: &Machine, _settings: &Settings, area: MeterArea) {
+        let MeterArea { x, y, .. } = area;
         draw_not_implemented(crt, x, y, self.caption());
     }
 
@@ -185,15 +164,8 @@ impl Meter for PressureStallIRQFullMeter {
 
     fn update(&mut self, _machine: &Machine) {}
 
-    fn draw(
-        &mut self,
-        crt: &mut Crt,
-        _machine: &Machine,
-        _settings: &Settings,
-        x: i32,
-        y: i32,
-        _width: i32,
-    ) {
+    fn draw(&mut self, crt: &mut Crt, _machine: &Machine, _settings: &Settings, area: MeterArea) {
+        let MeterArea { x, y, .. } = area;
         draw_not_implemented(crt, x, y, self.caption());
     }
 
@@ -231,15 +203,8 @@ impl Meter for PressureStallMemorySomeMeter {
 
     fn update(&mut self, _machine: &Machine) {}
 
-    fn draw(
-        &mut self,
-        crt: &mut Crt,
-        _machine: &Machine,
-        _settings: &Settings,
-        x: i32,
-        y: i32,
-        _width: i32,
-    ) {
+    fn draw(&mut self, crt: &mut Crt, _machine: &Machine, _settings: &Settings, area: MeterArea) {
+        let MeterArea { x, y, .. } = area;
         draw_not_implemented(crt, x, y, self.caption());
     }
 
@@ -277,15 +242,8 @@ impl Meter for PressureStallMemoryFullMeter {
 
     fn update(&mut self, _machine: &Machine) {}
 
-    fn draw(
-        &mut self,
-        crt: &mut Crt,
-        _machine: &Machine,
-        _settings: &Settings,
-        x: i32,
-        y: i32,
-        _width: i32,
-    ) {
+    fn draw(&mut self, crt: &mut Crt, _machine: &Machine, _settings: &Settings, area: MeterArea) {
+        let MeterArea { x, y, .. } = area;
         draw_not_implemented(crt, x, y, self.caption());
     }
 

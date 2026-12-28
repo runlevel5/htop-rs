@@ -3,8 +3,8 @@
 //! Displays number of allocated/available file descriptors.
 
 use super::{
-    BarSegment, GraphData, Meter, MeterMode, draw_bar_with_text, draw_graph, draw_graph_colored,
-    draw_led,
+    BarSegment, GraphData, Meter, MeterArea, MeterMode, draw_bar_with_text, draw_graph,
+    draw_graph_colored, draw_led,
 };
 use crate::core::{Machine, Settings};
 use crate::ui::{ColorElement, Crt};
@@ -115,15 +115,8 @@ impl Meter for FileDescriptorsMeter {
         MeterMode::Text
     }
 
-    fn draw(
-        &mut self,
-        crt: &mut Crt,
-        _machine: &Machine,
-        settings: &Settings,
-        x: i32,
-        y: i32,
-        width: i32,
-    ) {
+    fn draw(&mut self, crt: &mut Crt, _machine: &Machine, settings: &Settings, area: MeterArea) {
+        let MeterArea { x, y, .. } = area;
         match self.mode {
             MeterMode::Bar => {
                 let used = self.fd_used.unwrap_or(0) as f64;
@@ -133,7 +126,7 @@ impl Meter for FileDescriptorsMeter {
                     value: used,
                     attr: crt.color(ColorElement::FileDescriptorUsed),
                 }];
-                draw_bar_with_text(crt, x, y, width, "FDs", &segments, total, &text);
+                draw_bar_with_text(crt, area, "FDs", &segments, total, &text);
             }
             MeterMode::Text => {
                 let text_attr = crt.color(ColorElement::MeterText);
@@ -185,7 +178,7 @@ impl Meter for FileDescriptorsMeter {
                     )
                 };
 
-                draw_led(crt, x, y, width, "FDs", &text);
+                draw_led(crt, area, "FDs", &text);
             }
             MeterMode::Graph => {
                 // Calculate usage as percentage for graph
@@ -199,7 +192,7 @@ impl Meter for FileDescriptorsMeter {
                 self.graph_data.record(normalized, settings.delay * 100);
 
                 // Draw the graph with default Graph1/Graph2 colors
-                draw_graph(crt, x, y, width, self.height(), &self.graph_data, "FDs");
+                draw_graph(crt, area, &self.graph_data, "FDs");
             }
             MeterMode::StackedGraph => {
                 // Calculate usage as percentage for graph
@@ -214,16 +207,7 @@ impl Meter for FileDescriptorsMeter {
 
                 // Draw the graph with FileDescriptorUsed color (matches bar mode color)
                 let fd_used_color = crt.color(ColorElement::FileDescriptorUsed);
-                draw_graph_colored(
-                    crt,
-                    x,
-                    y,
-                    width,
-                    self.height(),
-                    &self.graph_data,
-                    "FDs",
-                    fd_used_color,
-                );
+                draw_graph_colored(crt, area, &self.graph_data, "FDs", fd_used_color);
             }
         }
     }

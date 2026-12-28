@@ -5,6 +5,7 @@
 use super::Crt;
 use super::crt::{A_NORMAL, ColorElement};
 use crate::core::{HeaderLayout, Machine, Settings};
+use crate::meters::MeterArea;
 use crate::meters::meter_bg_scanner::{MeterBackgroundScanner, MeterDataId};
 use crate::meters::{Meter, MeterType};
 
@@ -221,8 +222,14 @@ impl Header {
             // Draw meters in this column, starting at y = pad / 2 (top padding)
             let mut y = pad / 2;
             for meter in column.iter_mut() {
-                meter.draw(crt, machine, settings, x, y, col_width);
-                y += meter.height();
+                let area = MeterArea {
+                    x,
+                    y,
+                    width: col_width,
+                    height: meter.height(),
+                };
+                meter.draw(crt, machine, settings, area);
+                y += area.height;
             }
 
             x += col_width;

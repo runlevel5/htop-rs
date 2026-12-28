@@ -2,7 +2,7 @@
 
 use std::time::Duration;
 
-use super::{Meter, MeterMode, draw_led};
+use super::{Meter, MeterArea, MeterMode, draw_led};
 use crate::core::{Machine, Settings};
 use crate::ui::ColorElement;
 use crate::ui::Crt;
@@ -96,19 +96,12 @@ impl Meter for UptimeMeter {
         self.uptime = machine.uptime;
     }
 
-    fn draw(
-        &mut self,
-        crt: &mut Crt,
-        _machine: &Machine,
-        _settings: &Settings,
-        x: i32,
-        y: i32,
-        width: i32,
-    ) {
+    fn draw(&mut self, crt: &mut Crt, _machine: &Machine, _settings: &Settings, area: MeterArea) {
+        let MeterArea { x, y, .. } = area;
         match self.mode {
             MeterMode::Led => {
                 let text = self.format_uptime_led();
-                draw_led(crt, x, y, width, "Uptime: ", &text);
+                draw_led(crt, area, "Uptime: ", &text);
             }
             _ => {
                 // Text mode (default) - using native ncurses-rs Window methods

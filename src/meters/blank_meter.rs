@@ -1,6 +1,6 @@
 //! Blank Meter (placeholder/spacer)
 
-use super::{Meter, MeterMode};
+use super::{Meter, MeterArea, MeterMode};
 use crate::core::{Machine, Settings};
 use crate::ui::Crt;
 
@@ -29,15 +29,7 @@ impl Meter for BlankMeter {
         // Nothing to update
     }
 
-    fn draw(
-        &mut self,
-        _crt: &mut Crt,
-        _machine: &Machine,
-        _settings: &Settings,
-        _x: i32,
-        _y: i32,
-        _width: i32,
-    ) {
+    fn draw(&mut self, _crt: &mut Crt, _machine: &Machine, _settings: &Settings, _area: MeterArea) {
         // Draw nothing
     }
 

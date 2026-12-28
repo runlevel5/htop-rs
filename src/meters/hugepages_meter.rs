@@ -2,7 +2,7 @@
 //!
 //! Displays HugePages usage (Linux-specific).
 
-use super::{Meter, MeterMode};
+use super::{Meter, MeterArea, MeterMode};
 use crate::core::{Machine, Settings};
 use crate::ui::{ColorElement, Crt};
 
@@ -33,15 +33,8 @@ impl Meter for HugePagesMeter {
         // Not yet implemented
     }
 
-    fn draw(
-        &mut self,
-        crt: &mut Crt,
-        _machine: &Machine,
-        _settings: &Settings,
-        x: i32,
-        y: i32,
-        _width: i32,
-    ) {
+    fn draw(&mut self, crt: &mut Crt, _machine: &Machine, _settings: &Settings, area: MeterArea) {
+        let MeterArea { x, y, .. } = area;
         let caption_attr = crt.color(ColorElement::MeterText);
         let text_attr = crt.color(ColorElement::MeterValueError);
         let reset_attr = crt.color(ColorElement::ResetColor);

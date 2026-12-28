@@ -1,9 +1,9 @@
 //! Tasks Meter
 
 use super::{
-    BarSegment, GraphData, Meter, MeterMode, TASKS_STACKED_GRAPH_SEGMENTS, TasksStackedGraphData,
-    TextSegment, draw_bar_with_text, draw_graph_self_scaling, draw_tasks_stacked_graph,
-    draw_text_segments,
+    BarSegment, GraphData, Meter, MeterArea, MeterMode, TASKS_STACKED_GRAPH_SEGMENTS,
+    TasksStackedGraphData, TextSegment, draw_bar_with_text, draw_graph_self_scaling,
+    draw_tasks_stacked_graph, draw_text_segments,
 };
 use crate::core::{Machine, Settings};
 use crate::ui::ColorElement;
@@ -78,15 +78,8 @@ impl Meter for TasksMeter {
         self.total_all = machine.total_tasks;
     }
 
-    fn draw(
-        &mut self,
-        crt: &mut Crt,
-        _machine: &Machine,
-        settings: &Settings,
-        x: i32,
-        y: i32,
-        width: i32,
-    ) {
+    fn draw(&mut self, crt: &mut Crt, _machine: &Machine, settings: &Settings, area: MeterArea) {
+        let MeterArea { x, y, .. } = area;
         match self.mode {
             MeterMode::Text => {
                 // Extract all colors BEFORE building segments
@@ -189,7 +182,7 @@ impl Meter for TasksMeter {
                     },
                 ];
 
-                draw_bar_with_text(crt, x, y, width, "Tsk", &segments, total, &text);
+                draw_bar_with_text(crt, area, "Tsk", &segments, total, &text);
             }
             MeterMode::Graph => {
                 // Graph mode: show historical total tasks (self-scaling like C htop)
@@ -203,7 +196,7 @@ impl Meter for TasksMeter {
                 self.graph_data.record_raw(sum, settings.delay * 100);
 
                 // Draw the self-scaling graph
-                draw_graph_self_scaling(crt, x, y, width, self.height(), &self.graph_data, "Tsk");
+                draw_graph_self_scaling(crt, area, &self.graph_data, "Tsk");
             }
             MeterMode::Led => {
                 // LED mode: same format as Text mode (C htop uses display function for LED)
@@ -212,7 +205,7 @@ impl Meter for TasksMeter {
                     "{}, {} thr, {} kthr; {} running",
                     self.total_tasks, self.userland_threads, self.kernel_threads, self.running
                 );
-                super::draw_led(crt, x, y, width, "Tasks: ", &text);
+                super::draw_led(crt, area, "Tasks: ", &text);
             }
             MeterMode::StackedGraph => {
                 // StackedGraph mode: show stacked graph of kernel/userland/processes/running
@@ -240,10 +233,7 @@ impl Meter for TasksMeter {
                 // Draw the stacked graph
                 draw_tasks_stacked_graph(
                     crt,
-                    x,
-                    y,
-                    width,
-                    self.height(),
+                    area,
                     &self.stacked_graph_data,
                     "Tsk",
                     &segment_colors,

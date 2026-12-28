@@ -3,7 +3,7 @@
 //! Combined memory and swap usage display.
 //! This is a composite meter that draws Memory and Swap meters side-by-side.
 
-use super::{MemoryMeter, Meter, MeterMode, SwapMeter};
+use super::{MemoryMeter, Meter, MeterArea, MeterMode, SwapMeter};
 use crate::core::{Machine, Settings};
 use crate::ui::{ColorElement, Crt};
 
@@ -55,15 +55,8 @@ impl Meter for MemorySwapMeter {
         self.swap_meter.update(machine);
     }
 
-    fn draw(
-        &mut self,
-        crt: &mut Crt,
-        machine: &Machine,
-        settings: &Settings,
-        x: i32,
-        y: i32,
-        width: i32,
-    ) {
+    fn draw(&mut self, crt: &mut Crt, machine: &Machine, settings: &Settings, area: MeterArea) {
+        let MeterArea { x, y, width, .. } = area;
         // For Text and LED modes, add spaces between meters for readability
         let gap = match self.mode {
             MeterMode::Text | MeterMode::Led => 2,
@@ -77,8 +70,12 @@ impl Meter for MemorySwapMeter {
         let diff = available_width % 2;
 
         // Draw memory meter on the left
-        self.memory_meter
-            .draw(crt, machine, settings, x, y, col_width);
+        let memory_area = MeterArea {
+            width: col_width,
+            height: self.memory_meter.height(),
+            ..area
+        };
+        self.memory_meter.draw(crt, machine, settings, memory_area);
 
         // Calculate where swap meter starts
         let swap_x = x + col_width + diff;
@@ -95,8 +92,13 @@ impl Meter for MemorySwapMeter {
         }
 
         // Draw swap meter on the right (after the gap)
-        self.swap_meter
-            .draw(crt, machine, settings, swap_x + gap, y, col_width);
+        let swap_area = MeterArea {
+            x: swap_x + gap,
+            width: col_width,
+            height: self.swap_meter.height(),
+            ..area
+        };
+        self.swap_meter.draw(crt, machine, settings, swap_area);
     }
 
     fn height(&self) -> i32 {
