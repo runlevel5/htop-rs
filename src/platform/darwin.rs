@@ -644,8 +644,7 @@ fn determine_process_state(pbi_status: u32, pti_numrunning: i32) -> ProcessState
     const SSTOP: u32 = 4; // Stopped
     const SZOMB: u32 = 5; // Zombie
 
-    // First check for zombie/stopped states from BSD info
-    // (matches C htop DarwinProcessTable.c lines 107-110)
+    // Zombie and stopped come from the BSD status, as in C htop
     if pbi_status == SZOMB {
         return ProcessState::Zombie;
     }
@@ -653,8 +652,7 @@ fn determine_process_state(pbi_status: u32, pti_numrunning: i32) -> ProcessState
         return ProcessState::Stopped;
     }
 
-    // Use pti_numrunning to determine running vs sleeping
-    // (matches C htop DarwinProcess.c line 387)
+    // Otherwise running if any thread is running, as in C htop
     if pti_numrunning > 0 {
         ProcessState::Running
     } else {

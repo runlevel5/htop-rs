@@ -519,11 +519,6 @@ impl Machine {
             format!("{:.2}T", kb as f64 / 1024.0 / 1024.0 / 1024.0)
         }
     }
-
-    /// Get the username for a process
-    pub fn get_username(&mut self, uid: u32) -> String {
-        self.users_table.get_username(uid).to_string()
-    }
 }
 
 impl Default for Machine {

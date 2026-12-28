@@ -439,7 +439,7 @@ impl MouseEvent {
     }
 }
 
-// Note: KEY_F1-F10, KEY_SF3 defined with other key constants above (lines 229-241)
+// Note: KEY_F1-F10 and KEY_SF3 are defined with the other key constants above
 
 /// Get ALT key code
 pub fn key_alt(x: char) -> i32 {
