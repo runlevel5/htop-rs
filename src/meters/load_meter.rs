@@ -1,7 +1,5 @@
 //! Load Average Meter
 
-use std::cell::RefCell;
-
 use super::{
     BarSegment, GraphData, LOAD_STACKED_GRAPH_SEGMENTS, LoadStackedGraphData, Meter, MeterMode,
     TextSegment, draw_bar_with_text, draw_graph, draw_load_stacked_graph, draw_text_segments,
@@ -25,10 +23,10 @@ pub struct LoadAverageMeter {
     load5: f64,
     load15: f64,
     active_cpus: u32,
-    /// Graph data for historical display (RefCell for interior mutability)
-    graph_data: RefCell<GraphData>,
+    /// Graph data for historical display
+    graph_data: GraphData,
     /// Stacked graph data for StackedGraph mode
-    stacked_graph_data: RefCell<LoadStackedGraphData>,
+    stacked_graph_data: LoadStackedGraphData,
 }
 
 impl Default for LoadAverageMeter {
@@ -39,8 +37,8 @@ impl Default for LoadAverageMeter {
             load5: 0.0,
             load15: 0.0,
             active_cpus: 1,
-            graph_data: RefCell::new(GraphData::new()),
-            stacked_graph_data: RefCell::new(LoadStackedGraphData::new()),
+            graph_data: GraphData::new(),
+            stacked_graph_data: LoadStackedGraphData::new(),
         }
     }
 }
@@ -82,7 +80,7 @@ impl Meter for LoadAverageMeter {
     }
 
     fn draw(
-        &self,
+        &mut self,
         crt: &mut Crt,
         _machine: &Machine,
         settings: &Settings,
@@ -144,14 +142,10 @@ impl Meter for LoadAverageMeter {
                 let normalized = (self.load1 / total).clamp(0.0, 1.0);
 
                 // Record the value in graph data
-                {
-                    let mut graph_data = self.graph_data.borrow_mut();
-                    graph_data.record(normalized, settings.delay * 100);
-                }
+                self.graph_data.record(normalized, settings.delay * 100);
 
                 // Draw the graph
-                let graph_data = self.graph_data.borrow();
-                draw_graph(crt, x, y, width, self.height(), &graph_data, "LA ");
+                draw_graph(crt, x, y, width, self.height(), &self.graph_data, "LA ");
             }
             MeterMode::Led => {
                 // LED mode: same format as Text mode (C htop uses display function for LED)
@@ -166,10 +160,8 @@ impl Meter for LoadAverageMeter {
                     [self.load1, self.load5, self.load15];
 
                 // Record the values in stacked graph data
-                {
-                    let mut stacked_graph_data = self.stacked_graph_data.borrow_mut();
-                    stacked_graph_data.record(segments, settings.delay * 100);
-                }
+                self.stacked_graph_data
+                    .record(segments, settings.delay * 100);
 
                 // Get segment colors (using load average colors)
                 let segment_colors: [u32; LOAD_STACKED_GRAPH_SEGMENTS] = [
@@ -179,14 +171,13 @@ impl Meter for LoadAverageMeter {
                 ];
 
                 // Draw the stacked graph
-                let stacked_graph_data = self.stacked_graph_data.borrow();
                 draw_load_stacked_graph(
                     crt,
                     x,
                     y,
                     width,
                     self.height(),
-                    &stacked_graph_data,
+                    &self.stacked_graph_data,
                     "LA ",
                     &segment_colors,
                 );
@@ -224,8 +215,8 @@ pub struct LoadMeter {
     mode: MeterMode,
     load1: f64,
     active_cpus: u32,
-    /// Graph data for historical display (RefCell for interior mutability)
-    graph_data: RefCell<GraphData>,
+    /// Graph data for historical display
+    graph_data: GraphData,
 }
 
 impl Default for LoadMeter {
@@ -234,7 +225,7 @@ impl Default for LoadMeter {
             mode: MeterMode::Text,
             load1: 0.0,
             active_cpus: 1,
-            graph_data: RefCell::new(GraphData::new()),
+            graph_data: GraphData::new(),
         }
     }
 }
@@ -274,7 +265,7 @@ impl Meter for LoadMeter {
     }
 
     fn draw(
-        &self,
+        &mut self,
         crt: &mut Crt,
         _machine: &Machine,
         settings: &Settings,
@@ -323,14 +314,10 @@ impl Meter for LoadMeter {
                 let normalized = (self.load1 / total).clamp(0.0, 1.0);
 
                 // Record the value in graph data
-                {
-                    let mut graph_data = self.graph_data.borrow_mut();
-                    graph_data.record(normalized, settings.delay * 100);
-                }
+                self.graph_data.record(normalized, settings.delay * 100);
 
                 // Draw the graph
-                let graph_data = self.graph_data.borrow();
-                draw_graph(crt, x, y, width, self.height(), &graph_data, "Loa");
+                draw_graph(crt, x, y, width, self.height(), &self.graph_data, "Loa");
             }
             MeterMode::Led => {
                 // LED mode: just show the 1-minute load value

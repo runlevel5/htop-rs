@@ -48,7 +48,7 @@ impl Meter for PressureStallCPUSomeMeter {
     fn update(&mut self, _machine: &Machine) {}
 
     fn draw(
-        &self,
+        &mut self,
         crt: &mut Crt,
         _machine: &Machine,
         _settings: &Settings,
@@ -94,7 +94,7 @@ impl Meter for PressureStallIOSomeMeter {
     fn update(&mut self, _machine: &Machine) {}
 
     fn draw(
-        &self,
+        &mut self,
         crt: &mut Crt,
         _machine: &Machine,
         _settings: &Settings,
@@ -140,7 +140,7 @@ impl Meter for PressureStallIOFullMeter {
     fn update(&mut self, _machine: &Machine) {}
 
     fn draw(
-        &self,
+        &mut self,
         crt: &mut Crt,
         _machine: &Machine,
         _settings: &Settings,
@@ -186,7 +186,7 @@ impl Meter for PressureStallIRQFullMeter {
     fn update(&mut self, _machine: &Machine) {}
 
     fn draw(
-        &self,
+        &mut self,
         crt: &mut Crt,
         _machine: &Machine,
         _settings: &Settings,
@@ -232,7 +232,7 @@ impl Meter for PressureStallMemorySomeMeter {
     fn update(&mut self, _machine: &Machine) {}
 
     fn draw(
-        &self,
+        &mut self,
         crt: &mut Crt,
         _machine: &Machine,
         _settings: &Settings,
@@ -278,7 +278,7 @@ impl Meter for PressureStallMemoryFullMeter {
     fn update(&mut self, _machine: &Machine) {}
 
     fn draw(
-        &self,
+        &mut self,
         crt: &mut Crt,
         _machine: &Machine,
         _settings: &Settings,

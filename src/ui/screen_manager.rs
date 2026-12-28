@@ -1701,7 +1701,7 @@ impl ScreenManager {
 
         let mut ctx = super::menus::KillMenuContext {
             main_panel: &mut self.main_panel,
-            header: &self.header,
+            header: &mut self.header,
             settings: &self.settings,
             hide_meters: self.hide_meters,
         };
@@ -1715,7 +1715,7 @@ impl ScreenManager {
 
         let mut ctx = super::menus::SortMenuContext {
             main_panel: &mut self.main_panel,
-            header: &self.header,
+            header: &mut self.header,
             settings: &self.settings,
             hide_meters: self.hide_meters,
         };
@@ -1755,7 +1755,7 @@ impl ScreenManager {
     fn show_user_menu(&mut self, crt: &mut Crt, machine: &mut Machine) {
         let mut ctx = super::menus::UserMenuContext {
             main_panel: &mut self.main_panel,
-            header: &self.header,
+            header: &mut self.header,
             settings: &self.settings,
             hide_meters: self.hide_meters,
         };

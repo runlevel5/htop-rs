@@ -95,7 +95,7 @@ impl Meter for BatteryMeter {
     }
 
     fn draw(
-        &self,
+        &mut self,
         crt: &mut Crt,
         _machine: &Machine,
         _settings: &Settings,

@@ -26,7 +26,7 @@ pub enum SidePanelResult {
 /// Context needed for drawing the side panel menu
 pub struct SidePanelContext<'a> {
     pub main_panel: &'a mut MainPanel,
-    pub header: &'a Header,
+    pub header: &'a mut Header,
     pub settings: &'a Settings,
     pub hide_meters: bool,
 }

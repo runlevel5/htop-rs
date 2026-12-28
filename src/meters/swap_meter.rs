@@ -1,7 +1,5 @@
 //! Swap Meter
 
-use std::cell::RefCell;
-
 use super::{
     BarSegment, GraphData, Meter, MeterMode, SWAP_STACKED_GRAPH_SEGMENTS, SwapStackedGraphData,
     TextSegment, draw_bar_with_text, draw_graph, draw_swap_stacked_graph, draw_text_segments,
@@ -22,10 +20,10 @@ pub struct SwapMeter {
     used: f64,
     cache: f64,
     total: f64,
-    /// Graph data for historical display (RefCell for interior mutability)
-    graph_data: RefCell<GraphData>,
+    /// Graph data for historical display
+    graph_data: GraphData,
     /// Stacked graph data for historical display with per-component colors
-    stacked_graph_data: RefCell<SwapStackedGraphData>,
+    stacked_graph_data: SwapStackedGraphData,
 }
 
 impl Default for SwapMeter {
@@ -41,8 +39,8 @@ impl SwapMeter {
             used: 0.0,
             cache: 0.0,
             total: 0.0,
-            graph_data: RefCell::new(GraphData::new()),
-            stacked_graph_data: RefCell::new(SwapStackedGraphData::new()),
+            graph_data: GraphData::new(),
+            stacked_graph_data: SwapStackedGraphData::new(),
         }
     }
 }
@@ -63,10 +61,10 @@ impl Meter for SwapMeter {
     }
 
     fn draw(
-        &self,
+        &mut self,
         crt: &mut Crt,
         _machine: &Machine,
-        _settings: &Settings,
+        settings: &Settings,
         x: i32,
         y: i32,
         width: i32,
@@ -163,14 +161,10 @@ impl Meter for SwapMeter {
                 };
 
                 // Record the value in graph data
-                {
-                    let mut graph_data = self.graph_data.borrow_mut();
-                    graph_data.record(normalized, _settings.delay * 100);
-                }
+                self.graph_data.record(normalized, settings.delay * 100);
 
                 // Draw the graph
-                let graph_data = self.graph_data.borrow();
-                draw_graph(crt, x, y, width, self.height(), &graph_data, "Swp");
+                draw_graph(crt, x, y, width, self.height(), &self.graph_data, "Swp");
             }
             MeterMode::StackedGraph => {
                 // StackedGraph mode: show used and cache as separate colored segments
@@ -195,20 +189,17 @@ impl Meter for SwapMeter {
                 let segments: [f64; SWAP_STACKED_GRAPH_SEGMENTS] = [used_ratio, cache_ratio];
 
                 // Record the value in stacked graph data
-                {
-                    let mut stacked_graph_data = self.stacked_graph_data.borrow_mut();
-                    stacked_graph_data.record(segments, _settings.delay * 100);
-                }
+                self.stacked_graph_data
+                    .record(segments, settings.delay * 100);
 
                 // Draw the stacked graph
-                let stacked_graph_data = self.stacked_graph_data.borrow();
                 draw_swap_stacked_graph(
                     crt,
                     x,
                     y,
                     width,
                     self.height(),
-                    &stacked_graph_data,
+                    &self.stacked_graph_data,
                     "Swp",
                     &segment_colors,
                 );

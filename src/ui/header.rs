@@ -179,7 +179,7 @@ impl Header {
     }
 
     /// Draw the header (matches C htop Header_draw)
-    pub fn draw(&self, crt: &mut Crt, machine: &Machine, settings: &Settings) {
+    pub fn draw(&mut self, crt: &mut Crt, machine: &Machine, settings: &Settings) {
         let screen_width = crt.width();
         let height = self.height;
         let pad = self.pad;
@@ -204,7 +204,7 @@ impl Header {
         let mut x = pad; // Start after left padding
         let mut rounding_loss: f32 = 0.0;
 
-        for (col_idx, column) in self.columns.iter().enumerate() {
+        for (col_idx, column) in self.columns.iter_mut().enumerate() {
             // Calculate column width as proportion of usable width
             let width_percent = widths.get(col_idx).copied().unwrap_or(0.5);
             let mut col_width = (usable_width as f32 * width_percent as f32).floor();
@@ -220,7 +220,7 @@ impl Header {
 
             // Draw meters in this column, starting at y = pad / 2 (top padding)
             let mut y = pad / 2;
-            for meter in column {
+            for meter in column.iter_mut() {
                 meter.draw(crt, machine, settings, x, y, col_width);
                 y += meter.height();
             }

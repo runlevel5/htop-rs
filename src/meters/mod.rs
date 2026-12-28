@@ -610,7 +610,7 @@ pub trait Meter: std::fmt::Debug + Send {
 
     /// Draw the meter
     fn draw(
-        &self,
+        &mut self,
         crt: &mut Crt,
         machine: &Machine,
         settings: &Settings,

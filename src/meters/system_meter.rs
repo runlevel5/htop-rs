@@ -93,7 +93,7 @@ impl Meter for SystemMeter {
     }
 
     fn draw(
-        &self,
+        &mut self,
         crt: &mut Crt,
         machine: &Machine,
         _settings: &Settings,

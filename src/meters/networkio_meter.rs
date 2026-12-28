@@ -2,8 +2,6 @@
 //!
 //! Displays network receive/transmit rates and packet counts, matching C htop's NetworkIOMeter.
 
-use std::cell::RefCell;
-
 use super::{BarSegment, GraphData, Meter, MeterMode, draw_bar_with_text, draw_graph, draw_led};
 use crate::core::{Machine, Settings};
 use crate::ui::ColorElement;
@@ -35,7 +33,7 @@ pub struct NetworkIOMeter {
     /// Packets transmitted per second
     transmit_packets: u64,
     /// Graph data for historical display
-    graph_data: RefCell<GraphData>,
+    graph_data: GraphData,
 }
 
 impl Default for NetworkIOMeter {
@@ -53,7 +51,7 @@ impl NetworkIOMeter {
             transmit_rate: 0.0,
             receive_packets: 0,
             transmit_packets: 0,
-            graph_data: RefCell::new(GraphData::new()),
+            graph_data: GraphData::new(),
         }
     }
 
@@ -113,7 +111,7 @@ impl Meter for NetworkIOMeter {
     }
 
     fn draw(
-        &self,
+        &mut self,
         crt: &mut Crt,
         _machine: &Machine,
         settings: &Settings,
@@ -245,12 +243,10 @@ impl Meter for NetworkIOMeter {
                     let combined = self.receive_rate + self.transmit_rate;
                     let normalized = (combined / MAX_RATE).min(1.0);
 
-                    let mut graph_data = self.graph_data.borrow_mut();
-                    graph_data.record(normalized, settings.delay * 100);
+                    self.graph_data.record(normalized, settings.delay * 100);
                 }
 
-                let graph_data = self.graph_data.borrow();
-                draw_graph(crt, x, y, width, self.height(), &graph_data, "Network");
+                draw_graph(crt, x, y, width, self.height(), &self.graph_data, "Network");
             }
             MeterMode::Led => {
                 // Format rate values for LED display

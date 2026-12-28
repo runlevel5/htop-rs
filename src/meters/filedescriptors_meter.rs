@@ -2,8 +2,6 @@
 //!
 //! Displays number of allocated/available file descriptors.
 
-use std::cell::RefCell;
-
 use super::{
     BarSegment, GraphData, Meter, MeterMode, draw_bar_with_text, draw_graph, draw_graph_colored,
     draw_led,
@@ -24,7 +22,7 @@ pub struct FileDescriptorsMeter {
     /// Calculated total for bar scaling (adaptive like C htop)
     bar_total: f64,
     /// Graph data for historical display
-    graph_data: RefCell<GraphData>,
+    graph_data: GraphData,
 }
 
 impl Default for FileDescriptorsMeter {
@@ -40,7 +38,7 @@ impl FileDescriptorsMeter {
             fd_used: None,
             fd_max: None,
             bar_total: 65536.0,
-            graph_data: RefCell::new(GraphData::new()),
+            graph_data: GraphData::new(),
         }
     }
 
@@ -118,7 +116,7 @@ impl Meter for FileDescriptorsMeter {
     }
 
     fn draw(
-        &self,
+        &mut self,
         crt: &mut Crt,
         _machine: &Machine,
         settings: &Settings,
@@ -198,14 +196,10 @@ impl Meter for FileDescriptorsMeter {
                 };
 
                 // Record the value in graph data
-                {
-                    let mut graph_data = self.graph_data.borrow_mut();
-                    graph_data.record(normalized, settings.delay * 100);
-                }
+                self.graph_data.record(normalized, settings.delay * 100);
 
                 // Draw the graph with default Graph1/Graph2 colors
-                let graph_data = self.graph_data.borrow();
-                draw_graph(crt, x, y, width, self.height(), &graph_data, "FDs");
+                draw_graph(crt, x, y, width, self.height(), &self.graph_data, "FDs");
             }
             MeterMode::StackedGraph => {
                 // Calculate usage as percentage for graph
@@ -216,13 +210,9 @@ impl Meter for FileDescriptorsMeter {
                 };
 
                 // Record the value in graph data
-                {
-                    let mut graph_data = self.graph_data.borrow_mut();
-                    graph_data.record(normalized, settings.delay * 100);
-                }
+                self.graph_data.record(normalized, settings.delay * 100);
 
                 // Draw the graph with FileDescriptorUsed color (matches bar mode color)
-                let graph_data = self.graph_data.borrow();
                 let fd_used_color = crt.color(ColorElement::FileDescriptorUsed);
                 draw_graph_colored(
                     crt,
@@ -230,7 +220,7 @@ impl Meter for FileDescriptorsMeter {
                     y,
                     width,
                     self.height(),
-                    &graph_data,
+                    &self.graph_data,
                     "FDs",
                     fd_used_color,
                 );
