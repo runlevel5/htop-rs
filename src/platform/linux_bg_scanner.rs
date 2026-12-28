@@ -8,7 +8,7 @@ use rayon::prelude::*;
 use std::collections::HashMap;
 
 use super::bg_scanner::BackgroundScanner;
-use super::linux::{check_deleted_libs, filter_cgroup_name, filter_container};
+use super::linux::{filter_cgroup_name, filter_container, read_maps_info};
 use crate::core::ScanFlags;
 
 /// Data collected from expensive /proc reads for a single process
@@ -40,6 +40,8 @@ pub struct LinuxExpensiveData {
     pub autogroup_nice: Option<i32>,
     /// Security attribute
     pub secattr: Option<String>,
+    /// Library size in KB (LIB / M_LRS column)
+    pub m_lib: Option<i64>,
     /// Uses deleted library
     pub uses_deleted_lib: Option<bool>,
 }
@@ -53,6 +55,7 @@ impl LinuxExpensiveData {
             || self.m_pss.is_some()
             || self.autogroup_id.is_some()
             || self.secattr.is_some()
+            || self.m_lib.is_some()
             || self.uses_deleted_lib.is_some()
     }
 }
@@ -197,9 +200,18 @@ fn collect_for_pid(
         }
     }
 
-    // Deleted library check (expensive - reads /proc/PID/maps)
-    if should_check_deleted_libs {
-        data.uses_deleted_lib = Some(check_deleted_libs(pid));
+    // /proc/PID/maps (expensive), read once for the LIB column and the
+    // deleted-library check
+    let want_lib_size = flags.contains(ScanFlags::LRS_FIX);
+    if want_lib_size || should_check_deleted_libs {
+        let maps = read_maps_info(&proc, want_lib_size);
+        if want_lib_size {
+            // A failed read shows 0 rather than leaving a stale size
+            data.m_lib = Some(maps.as_ref().map_or(0, |m| m.lib_size_kb));
+        }
+        if should_check_deleted_libs {
+            data.uses_deleted_lib = Some(maps.as_ref().is_some_and(|m| m.uses_deleted_lib));
+        }
     }
 
     data

@@ -168,23 +168,6 @@ own; they make the code safer or easier to read.
   PSS and swap sizes, and others) still sort by PID when selected. Add real
   comparisons, or make the fallback impossible by matching exhaustively.
 
-### Safety
-
-- `scan_cpu` in `src/platform/darwin.rs` reads `cpu_info` by `cpu_count * 4`
-  without checking it against `processor_info_cnt`, the length the kernel
-  returned. Wrap the buffer in `slice::from_raw_parts` with that length and
-  iterate `chunks_exact(4)`.
-- About eight FFI structs in `darwin.rs` are built with `mem::zeroed()`.
-  Sound today because they are plain data; a `Default` derive or a comment on
-  each saying why zero is valid stops the next field addition breaking that.
-- Two real `unwrap`s outside tests: `make_command_str` unwraps `exe` and
-  `comm` in its "full merged command" branch, and `start_pid_search` in
-  `main_panel.rs` unwraps `pid_search` right after an `if let` on it.
-- Narrowing `as` casts on kernel-returned sizes and counts in `darwin.rs`;
-  use `try_from` with a fallback at the FFI boundary.
-- `#[allow(dead_code)]` on five helpers in `linux.rs` and
-  `#[allow(unused_must_use)]` on `show_help` hide real findings.
-
 ### Readability
 
 - Very long functions: `write_field` (over 900 lines), `show_strace`, the CPU

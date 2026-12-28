@@ -3,8 +3,6 @@
 //! This module provides macOS-specific implementations for reading
 //! process, CPU, and memory information.
 
-#![allow(dead_code)]
-
 use anyhow::Result;
 use libc::{c_int, c_void, size_t};
 use std::ffi::CStr;
@@ -27,12 +25,10 @@ const CTL_VM: c_int = 2;
 const KERN_BOOTTIME: c_int = 21;
 const KERN_PROC: c_int = 14;
 const KERN_PROC_ALL: c_int = 0;
-const KERN_PROC_PID: c_int = 1;
 const KERN_ARGMAX: c_int = 8;
 const KERN_PROCARGS2: c_int = 49;
 
 const HW_NCPU: c_int = 3;
-const HW_MEMSIZE: c_int = 24;
 const HW_PAGESIZE: c_int = 7;
 
 const VM_SWAPUSAGE: c_int = 5;
@@ -43,7 +39,6 @@ const P_TRANSLATED: u32 = 0x00020000;
 
 // Host statistics
 const HOST_VM_INFO64: c_int = 4;
-const HOST_CPU_LOAD_INFO: c_int = 3;
 const PROCESSOR_CPU_LOAD_INFO: c_int = 2;
 
 // CPU state indices
@@ -82,6 +77,7 @@ struct ProcBsdInfo {
 }
 
 #[repr(C)]
+#[derive(Default)]
 struct ProcTaskInfo {
     pti_virtual_size: u64,
     pti_resident_size: u64,
@@ -101,12 +97,6 @@ struct ProcTaskInfo {
     pti_threadnum: i32,
     pti_numrunning: i32,
     pti_priority: i32,
-}
-
-impl Default for ProcTaskInfo {
-    fn default() -> Self {
-        unsafe { mem::zeroed() }
-    }
 }
 
 // TODO: Remove these sysctl structures once libproc-rs supports PID 0 (kernel_task)
@@ -154,6 +144,10 @@ struct KinfoProc {
 
 impl Default for KinfoProc {
     fn default() -> Self {
+        // SAFETY: every field is an integer or a byte array, for which all
+        // zeroes is a valid value; the padding arrays are too long to derive
+        // Default. Keep it that way when adding fields (no references, no
+        // non-nullable pointers, no enums).
         unsafe { mem::zeroed() }
     }
 }
@@ -215,35 +209,6 @@ fn c_str_field(bytes: &[u8]) -> Option<&str> {
     std::str::from_utf8(&bytes[..end]).ok()
 }
 
-/// vnode_info_path structure from sys/proc_info.h
-/// We only need the path field, but need to include the full vnode_info for correct sizing
-#[repr(C)]
-struct VnodeInfoPath {
-    // vnode_info (vip_vi) - 152 bytes based on struct vinfo_stat + vi_type + vi_pad + vi_fsid
-    _vi_padding: [u8; 152],
-    // The actual path we care about
-    vip_path: [u8; MAXPATHLEN],
-}
-
-impl Default for VnodeInfoPath {
-    fn default() -> Self {
-        unsafe { mem::zeroed() }
-    }
-}
-
-/// proc_vnodepathinfo structure from sys/proc_info.h
-#[repr(C)]
-struct ProcVnodePathInfo {
-    pvi_cdir: VnodeInfoPath, // current working directory
-    pvi_rdir: VnodeInfoPath, // root directory
-}
-
-impl Default for ProcVnodePathInfo {
-    fn default() -> Self {
-        unsafe { mem::zeroed() }
-    }
-}
-
 #[repr(C)]
 #[derive(Default, Clone, Copy)]
 struct VmStatistics64 {
@@ -280,32 +245,19 @@ struct VmStatistics64 {
 }
 
 #[repr(C)]
-#[derive(Default, Clone, Copy)]
-struct HostCpuLoadInfo {
-    cpu_ticks: [u32; CPU_STATE_MAX],
-}
-
-/// Per-processor CPU load info (from host_processor_info)
-#[repr(C)]
-#[derive(Default, Clone, Copy)]
-struct ProcessorCpuLoadInfo {
-    cpu_ticks: [u32; CPU_STATE_MAX],
-}
-
-#[repr(C)]
+#[derive(Default)]
 struct XswUsage {
     xsu_total: u64,
     xsu_avail: u64,
     xsu_used: u64,
     xsu_pagesize: u32,
-    xsu_encrypted: bool,
+    xsu_encrypted: u32, // boolean_t is a C int
 }
 
 unsafe extern "C" {
     fn mach_host_self() -> u32;
     fn mach_task_self() -> u32;
     fn host_statistics64(host: u32, flavor: c_int, info: *mut c_void, count: *mut u32) -> c_int;
-    fn host_statistics(host: u32, flavor: c_int, info: *mut c_void, count: *mut u32) -> c_int;
     fn host_processor_info(
         host: u32,
         flavor: c_int,
@@ -331,13 +283,12 @@ unsafe extern "C" {
 
 const PROC_PIDTASKINFO: c_int = 4;
 const PROC_PIDTBSDINFO: c_int = 3;
-const PROC_PIDVNODEPATHINFO: c_int = 9;
 const MAXPATHLEN: usize = 1024;
 const MAXCOMLEN: usize = 16;
 
-/// Safe wrapper for sysctl that uses zeroed memory instead of Default
-fn sysctl<T>(mib: &[c_int]) -> Option<T> {
-    let mut value: T = unsafe { mem::zeroed() };
+/// Read a fixed-size sysctl value into a copy of `init`
+fn sysctl<T: Copy>(mib: &[c_int], init: T) -> Option<T> {
+    let mut value = init;
     let mut size = mem::size_of::<T>() as size_t;
 
     let ret = unsafe {
@@ -439,7 +390,13 @@ pub fn get_system_info(machine: &mut Machine) {
 
     // Get boot time and calculate uptime
     let mib = [CTL_KERN, KERN_BOOTTIME];
-    if let Some(boottime) = sysctl::<libc::timeval>(&mib) {
+    if let Some(boottime) = sysctl(
+        &mib,
+        libc::timeval {
+            tv_sec: 0,
+            tv_usec: 0,
+        },
+    ) {
         machine.boot_time = boottime.tv_sec;
         let now = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
@@ -459,8 +416,7 @@ pub fn get_system_info(machine: &mut Machine) {
 pub fn scan_cpu(machine: &mut Machine) {
     // Get number of CPUs first
     let mib = [CTL_HW, HW_NCPU];
-    if let Some(ncpu) = sysctl::<c_int>(&mib) {
-        let ncpu = ncpu as u32;
+    if let Some(ncpu) = sysctl::<c_int>(&mib, 0).and_then(|n| u32::try_from(n).ok()) {
         if machine.cpus.len() != ncpu as usize {
             machine.cpus.clear();
             for _ in 0..ncpu {
@@ -488,56 +444,61 @@ pub fn scan_cpu(machine: &mut Machine) {
     };
 
     if ret == 0 && !processor_info.is_null() {
-        // Ensure we have the right number of CPUs
-        let ncpu = cpu_count as usize;
-        if machine.cpus.len() != ncpu {
-            machine.cpus.clear();
-            for _ in 0..ncpu {
-                machine.cpus.push(CpuData::new());
+        // processor_info holds processor_info_cnt integers: CPU_STATE_MAX
+        // per CPU (user, system, idle, nice). Read only what the kernel
+        // returned, whatever cpu_count says.
+        let len = usize::try_from(processor_info_cnt).unwrap_or(0);
+        // SAFETY: host_processor_info succeeded, so processor_info points to
+        // len integer_t (u32-sized) values that stay valid until the
+        // vm_deallocate below
+        let ticks = unsafe { std::slice::from_raw_parts(processor_info as *const u32, len) };
+        let (per_cpu, _) = ticks.as_chunks::<CPU_STATE_MAX>();
+        let ncpu = per_cpu.len().min(cpu_count as usize);
+
+        // With nothing usable, keep the CPUs counted from HW_NCPU above
+        if ncpu > 0 {
+            // Ensure we have the right number of CPUs
+            if machine.cpus.len() != ncpu {
+                machine.cpus.clear();
+                for _ in 0..ncpu {
+                    machine.cpus.push(CpuData::new());
+                }
             }
-        }
-        machine.active_cpus = cpu_count;
-        machine.existing_cpus = cpu_count;
+            machine.active_cpus = ncpu as u32;
+            machine.existing_cpus = ncpu as u32;
 
-        // Each CPU has CPU_STATE_MAX (4) values: user, system, idle, nice
-        // processor_info is an array of [cpu0_user, cpu0_sys, cpu0_idle, cpu0_nice, cpu1_user, ...]
-        let cpu_info = processor_info as *const u32;
+            // Accumulators for average CPU
+            let mut total_user: u64 = 0;
+            let mut total_system: u64 = 0;
+            let mut total_idle: u64 = 0;
+            let mut total_nice: u64 = 0;
 
-        // Accumulators for average CPU
-        let mut total_user: u64 = 0;
-        let mut total_system: u64 = 0;
-        let mut total_idle: u64 = 0;
-        let mut total_nice: u64 = 0;
+            for (cpu, state) in machine.cpus.iter_mut().zip(per_cpu) {
+                let user = u64::from(state[CPU_STATE_USER]);
+                let system = u64::from(state[CPU_STATE_SYSTEM]);
+                let idle = u64::from(state[CPU_STATE_IDLE]);
+                let nice = u64::from(state[CPU_STATE_NICE]);
 
-        for i in 0..ncpu {
-            let base = i * CPU_STATE_MAX;
-            let user = unsafe { *cpu_info.add(base + CPU_STATE_USER) } as u64;
-            let system = unsafe { *cpu_info.add(base + CPU_STATE_SYSTEM) } as u64;
-            let idle = unsafe { *cpu_info.add(base + CPU_STATE_IDLE) } as u64;
-            let nice = unsafe { *cpu_info.add(base + CPU_STATE_NICE) } as u64;
-
-            // Update this CPU's data (bounds-checked)
-            if let Some(cpu) = machine.cpus.get_mut(i) {
                 cpu.user_time = user;
                 cpu.system_time = system;
                 cpu.idle_time = idle;
                 cpu.nice_time = nice;
                 cpu.update();
+
+                // Accumulate for average
+                total_user += user;
+                total_system += system;
+                total_idle += idle;
+                total_nice += nice;
             }
 
-            // Accumulate for average
-            total_user += user;
-            total_system += system;
-            total_idle += idle;
-            total_nice += nice;
+            // Update average CPU (sum of all CPUs, not divided)
+            machine.avg_cpu.user_time = total_user;
+            machine.avg_cpu.system_time = total_system;
+            machine.avg_cpu.idle_time = total_idle;
+            machine.avg_cpu.nice_time = total_nice;
+            machine.avg_cpu.update();
         }
-
-        // Update average CPU (sum of all CPUs, not divided)
-        machine.avg_cpu.user_time = total_user;
-        machine.avg_cpu.system_time = total_system;
-        machine.avg_cpu.idle_time = total_idle;
-        machine.avg_cpu.nice_time = total_nice;
-        machine.avg_cpu.update();
 
         // Deallocate the processor info buffer
         let buffer_size = processor_info_cnt as usize * mem::size_of::<c_int>();
@@ -556,7 +517,10 @@ pub fn scan_memory(machine: &mut Machine) {
 
     // Get page size
     let mib = [CTL_HW, HW_PAGESIZE];
-    let page_size = sysctl::<c_int>(&mib).unwrap_or(4096) as u64;
+    let page_size = sysctl::<c_int>(&mib, 0)
+        .and_then(|p| u64::try_from(p).ok())
+        .filter(|&p| p > 0)
+        .unwrap_or(4096);
 
     // Get VM statistics
     let host = unsafe { mach_host_self() };
@@ -598,7 +562,7 @@ pub fn scan_memory(machine: &mut Machine) {
     // Get swap usage
     let mib = [CTL_VM, VM_SWAPUSAGE];
     let mut size = mem::size_of::<XswUsage>() as size_t;
-    let mut swap: XswUsage = unsafe { mem::zeroed() };
+    let mut swap = XswUsage::default();
 
     let ret = unsafe {
         libc::sysctl(
@@ -614,26 +578,6 @@ pub fn scan_memory(machine: &mut Machine) {
     if ret == 0 {
         machine.total_swap = swap.xsu_total / 1024;
         machine.used_swap = swap.xsu_used / 1024;
-    }
-}
-
-/// Convert macOS process state to our ProcessState
-/// This is only used for zombie/stopped states from kinfo_proc p_stat
-fn convert_process_state(status: u32) -> ProcessState {
-    // macOS process status values (from sys/proc.h)
-    const SIDL: u32 = 1; // Process being created
-    const SRUN: u32 = 2; // Running
-    const SSLEEP: u32 = 3; // Sleeping
-    const SSTOP: u32 = 4; // Stopped
-    const SZOMB: u32 = 5; // Zombie
-
-    match status {
-        SIDL => ProcessState::Idle,
-        SRUN => ProcessState::Running,
-        SSLEEP => ProcessState::Sleeping,
-        SSTOP => ProcessState::Stopped,
-        SZOMB => ProcessState::Zombie,
-        _ => ProcessState::Unknown,
     }
 }
 
@@ -789,51 +733,11 @@ fn get_process_cmdline(pid: i32) -> Option<(String, usize)> {
     }
 }
 
-/// Get the current working directory for a process
-/// This matches C htop's DarwinProcess_updateCwd behavior
-fn get_process_cwd(pid: i32) -> Option<String> {
-    let mut vpi: ProcVnodePathInfo = Default::default();
-
-    let result = unsafe {
-        proc_pidinfo(
-            pid,
-            PROC_PIDVNODEPATHINFO,
-            0,
-            &mut vpi as *mut _ as *mut c_void,
-            mem::size_of::<ProcVnodePathInfo>() as c_int,
-        )
-    };
-
-    if result <= 0 {
-        return None;
-    }
-
-    // Check if path is empty
-    if vpi.pvi_cdir.vip_path[0] == 0 {
-        return None;
-    }
-
-    // Convert to string
-    let path_bytes = &vpi.pvi_cdir.vip_path;
-    if let Some(pos) = path_bytes.iter().position(|&c| c == 0)
-        && let Ok(path) = std::str::from_utf8(&path_bytes[..pos])
-    {
-        return Some(path.to_string());
-    }
-
-    None
-}
-
 /// Merge expensive data from background scanner into a process
 fn merge_expensive_data(process: &mut Process, data: &DarwinExpensiveData) {
     if let Some(ref v) = data.cwd {
         process.cwd = Some(v.clone());
     }
-}
-
-/// Scan all processes
-pub fn scan_processes(machine: &mut Machine) {
-    scan_processes_with_settings(machine, false);
 }
 
 /// Scan all processes with settings control
@@ -1079,8 +983,9 @@ pub fn scan_processes_with_settings(machine: &mut Machine, update_process_names:
             // pti_faults = total page faults
             // pti_pageins = actual page-ins from disk (major faults)
             // minflt = total faults - major faults (faults satisfied from memory)
-            let total_faults = task_info.pti_faults as u64;
-            let pageins = task_info.pti_pageins as u64;
+            // integer_t counters that wrap; their bits are the unsigned count
+            let total_faults = u64::from(task_info.pti_faults as u32);
+            let pageins = u64::from(task_info.pti_pageins as u32);
             process.majflt = pageins;
             process.minflt = total_faults.saturating_sub(pageins);
 
@@ -1099,9 +1004,10 @@ pub fn scan_processes_with_settings(machine: &mut Machine, update_process_names:
             }
 
             // Accumulate task counts: totalTasks includes both the process and its threads
-            userland_threads += task_info.pti_threadnum as u32;
-            total_tasks += task_info.pti_threadnum as u32;
-            running_tasks += task_info.pti_numrunning as u32;
+            let threads = u32::try_from(task_info.pti_threadnum).unwrap_or(0);
+            userland_threads += threads;
+            total_tasks += threads;
+            running_tasks += u32::try_from(task_info.pti_numrunning).unwrap_or(0);
         }
 
         // Count this process in total_tasks
@@ -1173,10 +1079,10 @@ pub fn scan_processes_with_settings(machine: &mut Machine, update_process_names:
 /// This matches C htop's Generic_getFileDescriptors_sysctl for Darwin
 pub fn scan_file_descriptors(machine: &mut Machine) {
     // Get max file descriptors from kern.maxfiles
-    machine.fd_max = sysctlbyname_i32("kern.maxfiles").map(|v| v as u64);
+    machine.fd_max = sysctlbyname_i32("kern.maxfiles").and_then(|v| u64::try_from(v).ok());
 
     // Get used file descriptors from kern.num_files
-    machine.fd_used = sysctlbyname_i32("kern.num_files").map(|v| v as u64);
+    machine.fd_used = sysctlbyname_i32("kern.num_files").and_then(|v| u64::try_from(v).ok());
 
     // If fd_max is 0, treat as unknown
     if machine.fd_max == Some(0) {

@@ -348,6 +348,9 @@ fn merge_expensive_data(process: &mut Process, data: &LinuxExpensiveData) {
     if let Some(ref v) = data.secattr {
         process.sec_attr = Some(v.clone());
     }
+    if let Some(v) = data.m_lib {
+        process.m_lib = v;
+    }
     if let Some(v) = data.uses_deleted_lib {
         process.uses_deleted_lib = v;
     }
@@ -360,7 +363,8 @@ const BG_SCAN_FLAGS: ScanFlags = ScanFlags::from_bits_truncate(
         | ScanFlags::OOM.bits()
         | ScanFlags::SMAPS.bits()
         | ScanFlags::AUTOGROUP.bits()
-        | ScanFlags::SEC_ATTR.bits(),
+        | ScanFlags::SEC_ATTR.bits()
+        | ScanFlags::LRS_FIX.bits(),
 );
 
 /// Scan all processes
@@ -743,6 +747,8 @@ pub fn scan_processes(machine: &mut Machine) {
         let main_cgroup = process.cgroup.clone();
         let main_cgroup_short = process.cgroup_short.clone();
         let main_container_short = process.container_short.clone();
+        let main_m_lib = process.m_lib;
+        let main_uses_deleted_lib = process.uses_deleted_lib;
 
         for thread_sample in sample.threads {
             let tid = thread_sample.tid;
@@ -811,6 +817,8 @@ pub fn scan_processes(machine: &mut Machine) {
             inherit(&mut thread.cgroup, &main_cgroup);
             inherit(&mut thread.cgroup_short, &main_cgroup_short);
             inherit(&mut thread.container_short, &main_container_short);
+            thread.m_lib = main_m_lib;
+            thread.uses_deleted_lib = main_uses_deleted_lib;
 
             // Mark as userland thread
             thread.is_userland_thread = true;
@@ -920,62 +928,6 @@ fn inherit(dst: &mut Option<String>, src: &Option<String>) {
     if dst != src {
         dst.clone_from(src);
     }
-}
-
-/// Check if a process uses deleted libraries by scanning /proc/PID/maps
-/// Returns true if any executable memory-mapped file has " (deleted)" suffix
-pub fn check_deleted_libs(pid: i32) -> bool {
-    use std::io::{BufRead, BufReader};
-
-    let maps_path = format!("/proc/{}/maps", pid);
-    let file = match std::fs::File::open(&maps_path) {
-        Ok(f) => f,
-        Err(_) => return false,
-    };
-
-    let reader = BufReader::new(file);
-    for line in reader.lines() {
-        let line = match line {
-            Ok(l) => l,
-            Err(_) => continue,
-        };
-
-        // Maps format: address perms offset dev inode pathname
-        // Example: 7f1234-7f5678 r-xp 00000000 08:01 12345 /lib/libc.so.6 (deleted)
-        let parts: Vec<&str> = line.splitn(6, char::is_whitespace).collect();
-        if parts.len() < 6 {
-            continue;
-        }
-
-        // Check permissions (2nd field) for execute bit
-        let perms = parts[1];
-        if perms.len() < 3 || perms.chars().nth(2) != Some('x') {
-            continue;
-        }
-
-        // Get the pathname (6th field, may contain spaces)
-        let pathname = parts[5].trim();
-
-        // Skip non-path entries
-        if !pathname.starts_with('/') {
-            continue;
-        }
-
-        // Skip false positives (matches C htop behavior)
-        if pathname.starts_with("/memfd:") {
-            continue;
-        }
-        if pathname == "/dev/zero (deleted)" {
-            continue;
-        }
-
-        // Check for " (deleted)" suffix
-        if pathname.ends_with(" (deleted)") {
-            return true;
-        }
-    }
-
-    false
 }
 
 /// Scan CPU frequency from sysfs (preferred method)
@@ -1294,286 +1246,102 @@ pub fn scan_file_descriptors(machine: &mut Machine) {
     }
 }
 
-/// Read /proc/[pid]/io for detailed IO statistics
-/// This matches C htop's LinuxProcessTable_readIoFile behavior
-#[allow(dead_code)]
-fn read_io_file(process: &mut Process, pid: i32, realtime_ms: u64, is_new: bool) {
-    use std::io::{BufRead, BufReader};
-
-    let io_path = format!("/proc/{}/io", pid);
-    let file = match std::fs::File::open(&io_path) {
-        Ok(f) => f,
-        Err(_) => {
-            // Can't read IO file - mark all values as unavailable
-            process.io_rate_read_bps = f64::NAN;
-            process.io_rate_write_bps = f64::NAN;
-            process.io_rchar = u64::MAX;
-            process.io_wchar = u64::MAX;
-            process.io_syscr = u64::MAX;
-            process.io_syscw = u64::MAX;
-            process.io_read_bytes = u64::MAX;
-            process.io_write_bytes = u64::MAX;
-            process.io_cancelled_write_bytes = u64::MAX;
-            process.io_last_scan_time_ms = realtime_ms;
-            return;
-        }
-    };
-
-    // Store previous values for rate calculation
-    let last_read = process.io_read_bytes;
-    let last_write = process.io_write_bytes;
-    let time_delta = if process.io_last_scan_time_ms > 0 {
-        realtime_ms.saturating_sub(process.io_last_scan_time_ms)
-    } else {
-        0
-    };
-
-    let reader = BufReader::new(file);
-    for line in reader.lines() {
-        let line = match line {
-            Ok(l) => l,
-            Err(_) => continue,
-        };
-
-        // Parse format: "key: value"
-        // Keys: rchar, wchar, syscr, syscw, read_bytes, write_bytes, cancelled_write_bytes
-        if let Some((key, value)) = line.split_once(':') {
-            let value = value.trim();
-            match key {
-                "rchar" => {
-                    if let Ok(v) = value.parse::<u64>() {
-                        process.io_rchar = v;
-                    }
-                }
-                "wchar" => {
-                    if let Ok(v) = value.parse::<u64>() {
-                        process.io_wchar = v;
-                    }
-                }
-                "syscr" => {
-                    if let Ok(v) = value.parse::<u64>() {
-                        process.io_syscr = v;
-                    }
-                }
-                "syscw" => {
-                    if let Ok(v) = value.parse::<u64>() {
-                        process.io_syscw = v;
-                    }
-                }
-                "read_bytes" => {
-                    if let Ok(v) = value.parse::<u64>() {
-                        process.io_read_bytes = v;
-                        // Calculate read rate
-                        if !is_new && time_delta > 0 && v >= last_read {
-                            process.io_rate_read_bps =
-                                (v - last_read) as f64 * 1000.0 / time_delta as f64;
-                            process.io_read_rate = process.io_rate_read_bps; // Legacy alias
-                        } else if is_new {
-                            process.io_rate_read_bps = f64::NAN;
-                        }
-                    }
-                }
-                "write_bytes" => {
-                    if let Ok(v) = value.parse::<u64>() {
-                        process.io_write_bytes = v;
-                        // Calculate write rate
-                        if !is_new && time_delta > 0 && v >= last_write {
-                            process.io_rate_write_bps =
-                                (v - last_write) as f64 * 1000.0 / time_delta as f64;
-                            process.io_write_rate = process.io_rate_write_bps; // Legacy alias
-                        } else if is_new {
-                            process.io_rate_write_bps = f64::NAN;
-                        }
-                    }
-                }
-                "cancelled_write_bytes" => {
-                    if let Ok(v) = value.parse::<u64>() {
-                        process.io_cancelled_write_bytes = v;
-                    }
-                }
-                _ => {}
-            }
-        }
-    }
-
-    process.io_last_scan_time_ms = realtime_ms;
+/// What /proc/PID/maps says about a process's libraries.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct MapsInfo {
+    /// Library size in KB (the LIB / M_LRS column): the total size of the
+    /// file-backed mappings of every file that is mapped executable, counting
+    /// each file (inode) once, as C htop's LinuxProcessTable_readMaps.
+    pub lib_size_kb: i64,
+    /// An executable mapping of a deleted file, i.e. the process still runs an
+    /// old copy of an upgraded library (with C htop's memfd and /dev/zero
+    /// exceptions)
+    pub uses_deleted_lib: bool,
 }
 
-/// Read /proc/[pid]/smaps_rollup or /proc/[pid]/smaps for PSS, Swap, SwapPss
-/// This matches C htop's LinuxProcessTable_readSmapsFile behavior
-#[allow(dead_code)]
-fn read_smaps_file(process: &mut Process, pid: i32) {
-    use std::io::{BufRead, BufReader};
-
-    // Try smaps_rollup first (faster, available since Linux 4.14)
-    let smaps_path = format!("/proc/{}/smaps_rollup", pid);
-    let file = match std::fs::File::open(&smaps_path) {
-        Ok(f) => f,
-        Err(_) => {
-            // Fall back to full smaps
-            let smaps_path = format!("/proc/{}/smaps", pid);
-            match std::fs::File::open(&smaps_path) {
-                Ok(f) => f,
-                Err(_) => return,
-            }
-        }
-    };
-
-    process.m_pss = 0;
-    process.m_swap = 0;
-    process.m_psswp = 0;
-
-    let reader = BufReader::new(file);
-    for line in reader.lines() {
-        let line = match line {
-            Ok(l) => l,
-            Err(_) => continue,
-        };
-
-        // Parse lines like "Pss:           1234 kB"
-        if line.starts_with("Pss:") {
-            if let Some(value) = parse_smaps_value(&line, 4) {
-                process.m_pss += value;
-            }
-        } else if line.starts_with("Swap:") {
-            if let Some(value) = parse_smaps_value(&line, 5) {
-                process.m_swap += value;
-            }
-        } else if line.starts_with("SwapPss:")
-            && let Some(value) = parse_smaps_value(&line, 8)
-        {
-            process.m_psswp += value;
-        }
-    }
+/// Read /proc/PID/maps through the open process handle.
+pub fn read_maps_info(proc: &procfs::process::Process, want_lib_size: bool) -> Option<MapsInfo> {
+    let file = proc.open_relative("maps").ok()?;
+    Some(parse_maps(std::io::BufReader::new(file), want_lib_size))
 }
 
-/// Parse a value from smaps line like "Pss:           1234 kB"
-#[allow(dead_code)]
-fn parse_smaps_value(line: &str, skip: usize) -> Option<i64> {
-    line.get(skip..)?
-        .split_whitespace()
-        .next()?
-        .parse::<i64>()
-        .ok()
-}
-
-/// Read /proc/[pid]/autogroup for autogroup ID and nice value
-/// This matches C htop's LinuxProcessTable_readAutogroup behavior
-#[allow(dead_code)]
-fn read_autogroup(process: &mut Process, pid: i32) {
-    let autogroup_path = format!("/proc/{}/autogroup", pid);
-    let content = match std::fs::read_to_string(&autogroup_path) {
-        Ok(c) => c,
-        Err(_) => {
-            process.autogroup_id = -1;
-            return;
-        }
-    };
-
-    // Format: "/autogroup-123 nice 0"
-    process.autogroup_id = -1;
-    process.autogroup_nice = 0;
-
-    // Parse using strip_prefix
-    if let Some(rest) = content.strip_prefix("/autogroup-") {
-        let parts: Vec<&str> = rest.split_whitespace().collect();
-        if parts.len() >= 3 && parts[1] == "nice" {
-            if let Ok(id) = parts[0].parse::<i64>() {
-                process.autogroup_id = id;
-            }
-            if let Ok(nice) = parts[2].parse::<i32>() {
-                process.autogroup_nice = nice;
-            }
-        }
-    }
-}
-
-/// Read /proc/[pid]/maps to calculate library size (m_lib)
-/// This matches C htop's LinuxProcessTable_readMaps behavior for calcSize
-#[allow(dead_code)]
-fn read_maps_for_lib_size(process: &mut Process, pid: i32, _page_size_kb: i64) {
+/// Parse a maps file line by line from raw bytes. A line that is not UTF-8
+/// or not well formed is skipped rather than losing the whole file (procfs's
+/// own parser fails the file there, and panics on short /SYSV paths). Without
+/// `want_lib_size`, parsing stops at the first deleted library.
+pub fn parse_maps(mut reader: impl std::io::BufRead, want_lib_size: bool) -> MapsInfo {
     use std::collections::HashMap;
-    use std::io::{BufRead, BufReader};
 
-    let maps_path = format!("/proc/{}/maps", pid);
-    let file = match std::fs::File::open(&maps_path) {
-        Ok(f) => f,
-        Err(_) => return,
-    };
-
-    // Track library sizes by inode to avoid counting duplicates
-    // Key: inode, Value: (size, is_executable)
+    let mut info = MapsInfo::default();
+    // inode -> (total mapped size, mapped executable anywhere)
     let mut libs: HashMap<u64, (u64, bool)> = HashMap::new();
-
-    let reader = BufReader::new(file);
-    for line in reader.lines() {
-        let line = match line {
-            Ok(l) => l,
-            Err(_) => continue,
+    let mut line = Vec::new();
+    loop {
+        line.clear();
+        match reader.read_until(b'\n', &mut line) {
+            Ok(0) | Err(_) => break,
+            Ok(_) => {}
+        }
+        // address perms offset dev inode [pathname, which may contain spaces]
+        let mut fields = line.splitn(6, |&b| b == b' ');
+        let (Some(address), Some(perms), Some(_offset), Some(dev), Some(inode)) = (
+            fields.next(),
+            fields.next(),
+            fields.next(),
+            fields.next(),
+            fields.next(),
+        ) else {
+            continue;
         };
-
-        // Skip lines without a path (no '/')
-        if !line.contains('/') {
+        let path = fields.next().unwrap_or_default().trim_ascii();
+        if !path.starts_with(b"/") {
             continue;
         }
+        let executable = perms.get(2) == Some(&b'x');
 
-        // Maps format: address perms offset dev inode pathname
-        // Example: 7f1234-7f5678 r-xp 00000000 08:01 12345 /lib/libc.so.6
-        let parts: Vec<&str> = line.split_whitespace().collect();
-        if parts.len() < 5 {
-            continue;
+        if executable
+            && path.ends_with(b" (deleted)")
+            && !path.starts_with(b"/memfd:")
+            && path != b"/dev/zero (deleted)"
+        {
+            info.uses_deleted_lib = true;
+            if !want_lib_size {
+                break;
+            }
         }
 
-        // Parse address range
-        let addr_parts: Vec<&str> = parts[0].split('-').collect();
-        if addr_parts.len() != 2 {
-            continue;
-        }
-        let map_start = match u64::from_str_radix(addr_parts[0], 16) {
-            Ok(v) => v,
-            Err(_) => continue,
-        };
-        let map_end = match u64::from_str_radix(addr_parts[1], 16) {
-            Ok(v) => v,
-            Err(_) => continue,
-        };
-
-        // Check if executable (3rd char of perms)
-        let perms = parts[1];
-        let is_exec = perms.len() >= 3 && perms.chars().nth(2) == Some('x');
-
-        // Parse device (skip if 00:00 - no file backing)
-        let dev_parts: Vec<&str> = parts[3].split(':').collect();
-        if dev_parts.len() == 2 {
-            let devmaj = u32::from_str_radix(dev_parts[0], 16).unwrap_or(0);
-            let devmin = u32::from_str_radix(dev_parts[1], 16).unwrap_or(0);
-            if devmaj == 0 && devmin == 0 {
+        if want_lib_size {
+            let number = |bytes: &[u8], radix| {
+                std::str::from_utf8(bytes)
+                    .ok()
+                    .and_then(|s| u64::from_str_radix(s, radix).ok())
+            };
+            let mut bounds = address.splitn(2, |&b| b == b'-');
+            let (Some(start), Some(end)) = (
+                bounds.next().and_then(|b| number(b, 16)),
+                bounds.next().and_then(|b| number(b, 16)),
+            ) else {
+                continue;
+            };
+            let Some(inode) = number(inode, 10).filter(|&i| i != 0) else {
+                continue;
+            };
+            if dev == b"00:00" {
                 continue;
             }
+            let entry = libs.entry(inode).or_insert((0, false));
+            entry.0 += end.saturating_sub(start);
+            entry.1 |= executable;
         }
-
-        // Parse inode
-        let inode = match parts[4].parse::<u64>() {
-            Ok(v) if v > 0 => v,
-            _ => continue,
-        };
-
-        // Update library tracking
-        let entry = libs.entry(inode).or_insert((0, false));
-        entry.0 += map_end - map_start;
-        entry.1 |= is_exec;
     }
 
-    // Sum up executable library sizes
-    let total_size: u64 = libs
+    let total: u64 = libs
         .values()
-        .filter(|(_, is_exec)| *is_exec)
+        .filter(|(_, exec)| *exec)
         .map(|(size, _)| size)
         .sum();
-
-    // Convert to KB (divide by page_size to get pages, then multiply by page_size_kb)
-    // Actually C htop divides by pageSize (in bytes), so we convert bytes to KB
-    process.m_lib = (total_size / 1024) as i64;
+    info.lib_size_kb = i64::try_from(total / 1024).unwrap_or(i64::MAX);
+    info
 }
 
 /// Filter and compress cgroup path for display
@@ -1666,4 +1434,67 @@ pub fn filter_container(cgroup: &str) -> Option<String> {
     }
 
     None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn parse(text: &[u8], want_lib_size: bool) -> MapsInfo {
+        parse_maps(text, want_lib_size)
+    }
+
+    #[test]
+    fn lib_size_counts_executable_file_mappings_once_per_file() {
+        let maps = b"\
+00400000-00452000 r-xp 00000000 08:02 173521                     /usr/bin/prog
+7f0000000000-7f0000100000 r-xp 00000000 08:02 1234     /usr/lib/libc.so.6
+7f0000100000-7f0000200000 r--p 00100000 08:02 1234     /usr/lib/libc.so.6
+7f0000300000-7f0000301000 rw-p 00000000 08:02 5678     /usr/share/data.bin
+7f0000400000-7f0000500000 rw-p 00000000 00:00 0
+7ffc00000000-7ffc00021000 rw-p 00000000 00:00 0                          [stack]
+";
+        // prog: 0x52000 bytes; libc: 2 x 0x100000 bytes (same inode, one
+        // mapping executable); data.bin is not executable; anonymous maps
+        // don't count
+        let info = parse(maps, true);
+        assert_eq!(info.lib_size_kb, (0x52000 + 0x200000) / 1024);
+        assert!(!info.uses_deleted_lib);
+    }
+
+    #[test]
+    fn deleted_library_is_detected_only_when_executable() {
+        let line = |perms: &str, path: &str| {
+            format!("7f0000000000-7f0000100000 {perms} 00000000 08:02 1234 {path}\n")
+        };
+        let deleted = line("r-xp", "/usr/lib/libssl.so.3 (deleted)");
+        assert!(parse(deleted.as_bytes(), false).uses_deleted_lib);
+        let data = line("rw-p", "/tmp/cache (deleted)");
+        assert!(!parse(data.as_bytes(), false).uses_deleted_lib);
+        let memfd = line("r-xp", "/memfd:jit (deleted)");
+        assert!(!parse(memfd.as_bytes(), false).uses_deleted_lib);
+    }
+
+    #[test]
+    fn maps_parsing_survives_odd_lines() {
+        // A non-UTF-8 path, a short /SYSV path (which panics procfs's parser)
+        // and a malformed line, followed by a deleted library
+        let mut maps =
+            b"7f0000000000-7f0000001000 r-xp 00000000 08:02 1 /opt/caf\xe9/lib.so\n".to_vec();
+        maps.extend_from_slice(b"7f0000002000-7f0000003000 r-xp 00000000 00:05 2 /SYSVx\n");
+        maps.extend_from_slice(b"garbage\n");
+        maps.extend_from_slice(
+            b"7f0000004000-7f0000005000 r-xp 00000000 08:02 3 /usr/lib/libssl.so.3 (deleted)\n",
+        );
+        let info = parse(&maps, true);
+        assert!(info.uses_deleted_lib);
+        assert_eq!(info.lib_size_kb, 3 * 4); // three 4 KB executable files
+    }
+
+    #[test]
+    fn own_process_maps_have_a_library_size() {
+        let own = procfs::process::Process::myself().unwrap();
+        let info = read_maps_info(&own, true).expect("own maps");
+        assert!(info.lib_size_kb > 0);
+    }
 }

@@ -1967,8 +1967,7 @@ impl Process {
                 && !comm.is_empty()
             {
                 let cmdline_base = &cmdline[cmdline_basename_start..];
-                let cmp_len = comm.len().min(TASK_COMM_LEN - 1);
-                if !cmdline_base.starts_with(&comm[..cmp_len]) {
+                if !cmdline_base.starts_with(comm_prefix(comm)) {
                     // comm differs from cmdline basename - show comm prefix
                     add_highlight(
                         &mut self.merged_command.highlights,
@@ -2074,16 +2073,16 @@ impl Process {
             return;
         }
 
-        // Case 2: Full merged command with exe
-        let exe = proc_exe.unwrap();
-        let comm = proc_comm.unwrap();
+        // Case 2: Full merged command with exe (Case 1 returned without either)
+        let (Some(exe), Some(comm)) = (proc_exe, proc_comm) else {
+            return;
+        };
 
         // Check if comm is in exe basename
         let mut have_comm_in_exe = false;
         if !self.is_userland_thread || params.show_thread_names {
             let exe_basename = &exe[exe_basename_offset..];
-            let cmp_len = comm.len().min(TASK_COMM_LEN - 1);
-            have_comm_in_exe = exe_basename.starts_with(&comm[..cmp_len]);
+            have_comm_in_exe = exe_basename.starts_with(comm_prefix(comm));
         }
 
         let comm_len = if have_comm_in_exe {
@@ -2419,6 +2418,7 @@ impl Process {
         cmdline: &str,
         cmdline_basename_start: usize,
     ) -> Option<(usize, usize)> {
+        let (comm, truncated) = comparable_comm(comm);
         let comm_len = comm.len();
         if comm_len == 0 || cmdline_basename_start >= cmdline.len() {
             return None;
@@ -2447,7 +2447,7 @@ impl Process {
             // Check if this token matches comm
             let matches = if token_len == comm_len {
                 token_basename == comm
-            } else if token_len > comm_len && comm_len == TASK_COMM_LEN - 1 {
+            } else if token_len > comm_len && truncated {
                 token_basename.starts_with(comm)
             } else {
                 false
@@ -2509,6 +2509,35 @@ impl Process {
 
 /// Linux TASK_COMM_LEN is 16, so comm is truncated to 15 chars + NUL
 const TASK_COMM_LEN: usize = 16;
+
+/// `comm` ready to compare with command-line arguments, and whether the
+/// kernel truncated it. The kernel keeps TASK_COMM_LEN - 1 bytes and cuts
+/// bytes, not characters, so a character cut in half decodes to a trailing
+/// replacement character: the name is then exactly 15 bytes, or longer once
+/// that character's 3 bytes are counted. It is dropped so the rest still
+/// matches. A longer name that does not end that way (macOS keeps 16 bytes)
+/// is left as it is.
+fn comparable_comm(comm: &str) -> (&str, bool) {
+    let limit = TASK_COMM_LEN - 1;
+    let cut = comm.len() == limit || (comm.len() > limit && comm.ends_with('\u{FFFD}'));
+    if cut {
+        (comm.trim_end_matches('\u{FFFD}'), true)
+    } else {
+        (comm, false)
+    }
+}
+
+/// The part of `comm` to look for at the start of a basename: the comparable
+/// name, at most TASK_COMM_LEN - 1 bytes, shortened to a character boundary
+/// so slicing cannot panic.
+fn comm_prefix(comm: &str) -> &str {
+    let comm = comparable_comm(comm).0;
+    let mut end = comm.len().min(TASK_COMM_LEN - 1);
+    while !comm.is_char_boundary(end) {
+        end -= 1;
+    }
+    &comm[..end]
+}
 
 /// Parameters for building the command string
 /// This avoids circular dependencies with Settings
@@ -3059,6 +3088,49 @@ impl ProcessList {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn comm_cut_mid_character_still_matches_the_cmdline() {
+        let comm = "abcdefghijklmn\u{FFFD}";
+        let cmdline = "/usr/bin/abcdefghijklmn\u{e9}xyz --flag";
+        let found = Process::find_comm_in_cmdline(comm, cmdline, 9);
+        assert_eq!(found, Some((9, "abcdefghijklmn\u{e9}xyz".len())));
+    }
+
+    #[test]
+    fn comparable_comm_detects_only_kernel_cuts() {
+        // Cut mid-character: 14 bytes + U+FFFD, or 12 bytes + U+FFFD
+        assert_eq!(
+            comparable_comm("abcdefghijklmn\u{FFFD}"),
+            ("abcdefghijklmn", true)
+        );
+        assert_eq!(
+            comparable_comm("abcdefghijkl\u{FFFD}"),
+            ("abcdefghijkl", true)
+        );
+        // Cut on a character boundary
+        assert_eq!(
+            comparable_comm("abcdefghijklmno"),
+            ("abcdefghijklmno", true)
+        );
+        // Short, or a 16-byte macOS name: not truncated by the kernel
+        assert_eq!(comparable_comm("bash"), ("bash", false));
+        assert_eq!(
+            comparable_comm("abcdefghijklmnop"),
+            ("abcdefghijklmnop", false)
+        );
+    }
+
+    #[test]
+    fn comm_prefix_stops_at_a_character_boundary() {
+        // 14 ASCII bytes and a 3-byte replacement character, as a name cut
+        // mid-character by the kernel decodes to
+        assert_eq!(comm_prefix("abcdefghijklmn\u{FFFD}"), "abcdefghijklmn");
+        // A 4-byte character cut after 3 bytes decodes to exactly 15 bytes
+        assert_eq!(comm_prefix("abcdefghijkl\u{FFFD}"), "abcdefghijkl");
+        assert_eq!(comm_prefix("abcdefghijklmnopq"), "abcdefghijklmno");
+        assert_eq!(comm_prefix("短い名前"), "短い名前");
+    }
 
     // ==================== Command string caching tests ====================
 
