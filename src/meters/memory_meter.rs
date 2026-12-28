@@ -41,7 +41,7 @@ impl Default for MemoryMeter {
 
 impl MemoryMeter {
     pub fn new() -> Self {
-        MemoryMeter {
+        Self {
             mode: MeterMode::Bar,
             used: 0.0,
             buffers: 0.0,
@@ -404,39 +404,39 @@ mod tests {
         // Values 10-99.9 get 1 decimal place
         assert_eq!(human_unit(10240.0), "10.0M"); // 10M
         assert_eq!(human_unit(51200.0), "50.0M"); // 50M
-        assert_eq!(human_unit(102400.0), "100M"); // 100M - 0 decimals
+        assert_eq!(human_unit(102_400.0), "100M"); // 100M - 0 decimals
     }
 
     #[test]
     fn test_human_unit_megabytes_large() {
         // Values >= 100 get 0 decimal places
-        assert_eq!(human_unit(102400.0), "100M");
-        assert_eq!(human_unit(512000.0), "500M");
-        assert_eq!(human_unit(1023000.0), "999M"); // Just under 1G
+        assert_eq!(human_unit(102_400.0), "100M");
+        assert_eq!(human_unit(512_000.0), "500M");
+        assert_eq!(human_unit(1_023_000.0), "999M"); // Just under 1G
     }
 
     #[test]
     fn test_human_unit_gigabytes() {
         // 1024M = 1G (1024 * 1024 K)
-        assert_eq!(human_unit(1048576.0), "1.00G"); // 1G
-        assert_eq!(human_unit(2097152.0), "2.00G"); // 2G
-        assert_eq!(human_unit(8388608.0), "8.00G"); // 8G
-        assert_eq!(human_unit(16777216.0), "16.0G"); // 16G
-        assert_eq!(human_unit(33554432.0), "32.0G"); // 32G
-        assert_eq!(human_unit(134217728.0), "128G"); // 128G
+        assert_eq!(human_unit(1_048_576.0), "1.00G"); // 1G
+        assert_eq!(human_unit(2_097_152.0), "2.00G"); // 2G
+        assert_eq!(human_unit(8_388_608.0), "8.00G"); // 8G
+        assert_eq!(human_unit(16_777_216.0), "16.0G"); // 16G
+        assert_eq!(human_unit(33_554_432.0), "32.0G"); // 32G
+        assert_eq!(human_unit(134_217_728.0), "128G"); // 128G
     }
 
     #[test]
     fn test_human_unit_terabytes() {
         // 1024G = 1T
-        assert_eq!(human_unit(1073741824.0), "1.00T"); // 1T
-        assert_eq!(human_unit(2147483648.0), "2.00T"); // 2T
+        assert_eq!(human_unit(1_073_741_824.0), "1.00T"); // 1T
+        assert_eq!(human_unit(2_147_483_648.0), "2.00T"); // 2T
     }
 
     #[test]
     fn test_human_unit_petabytes() {
         // 1024T = 1P
-        assert_eq!(human_unit(1099511627776.0), "1.00P"); // 1P
+        assert_eq!(human_unit(1_099_511_627_776.0), "1.00P"); // 1P
     }
 
     #[test]

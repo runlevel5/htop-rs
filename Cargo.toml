@@ -43,6 +43,13 @@ libc = "1.0.0-alpha.5"
 nix = { version = "0.31.3", features = ["signal", "user", "process", "resource"] }
 libc = "1.0.0-alpha.5"
 
+# Pedantic lints kept clean so CI (clippy -D warnings) keeps them that way.
+# use_self was applied once but is not enforced: it is a nursery lint.
+[lints.clippy]
+uninlined_format_args = "warn"
+unreadable_literal = "warn"
+redundant_closure_for_method_calls = "warn"
+
 [features]
 default = []
 hwloc = []  # Optional hardware locality support

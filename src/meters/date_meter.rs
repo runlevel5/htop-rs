@@ -18,7 +18,7 @@ pub struct DateMeter {
 
 impl DateMeter {
     pub fn new() -> Self {
-        DateMeter {
+        Self {
             mode: MeterMode::Text,
             date_str: String::new(),
         }

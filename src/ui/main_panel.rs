@@ -44,7 +44,7 @@ pub struct IncSearch {
 
 impl IncSearch {
     pub fn new() -> Self {
-        IncSearch {
+        Self {
             active: false,
             text: String::new(),
             mode: None,
@@ -166,7 +166,7 @@ pub struct MainPanel {
 
 impl MainPanel {
     pub fn new() -> Self {
-        MainPanel {
+        Self {
             x: 0,
             y: 0,
             w: 80,
@@ -674,7 +674,7 @@ impl MainPanel {
                         _ => ctx.process_color,
                     }
                 };
-                str.append(&format!("{} ", state_char), attr);
+                str.append(&format!("{state_char} "), attr);
             }
             ProcessField::Priority => {
                 // PRIORITY: 3 chars, RT for realtime
@@ -913,11 +913,11 @@ impl MainPanel {
                         // See note in C htop: when NONE, the kernel uses
                         // (nice+20)/5 to derive the best-effort level
                         let derived = (process.nice + 20) / 5;
-                        str.append(&format!("B{} ", derived), base_color);
+                        str.append(&format!("B{derived} "), base_color);
                     } else if klass == IOPRIO_CLASS_BE {
                         // Best-effort class
                         let data = ioprio_data(ioprio);
-                        str.append(&format!("B{} ", data), base_color);
+                        str.append(&format!("B{data} "), base_color);
                     } else if klass == IOPRIO_CLASS_RT {
                         // Realtime class - high priority color
                         let data = ioprio_data(ioprio);
@@ -926,7 +926,7 @@ impl MainPanel {
                         } else {
                             crt.color(ColorElement::ProcessHighPriority)
                         };
-                        str.append(&format!("R{} ", data), attr);
+                        str.append(&format!("R{data} "), attr);
                     } else if klass == IOPRIO_CLASS_IDLE {
                         // Idle class - low priority color
                         let attr = if is_shadowed {
@@ -1076,7 +1076,7 @@ impl MainPanel {
                     process.pid
                 };
                 let width = ctx.field_widths.pid_digits;
-                str.append(&format!("{:>width$} ", tgid, width = width), base_color);
+                str.append(&format!("{tgid:>width$} "), base_color);
             }
             ProcessField::PercentNormCpu => {
                 // NCPU%: normalized CPU percentage (dynamic width)
@@ -1089,10 +1089,7 @@ impl MainPanel {
 
                 let width = ctx.field_widths.percent_norm_cpu_width;
                 if is_shadowed {
-                    str.append(
-                        &format!("{:>width$.1} ", norm_cpu, width = width),
-                        shadow_color,
-                    );
+                    str.append(&format!("{norm_cpu:>width$.1} "), shadow_color);
                 } else {
                     print_percentage(str, norm_cpu, width, crt);
                 }
@@ -1142,7 +1139,7 @@ impl MainPanel {
                     -1 => "N/A",  // Not available
                     _ => "???",   // Unknown
                 };
-                str.append(&format!("{:<5} ", policy_str), base_color);
+                str.append(&format!("{policy_str:<5} "), base_color);
             }
             ProcessField::ProcComm => {
                 // COMM: process name from /proc/[pid]/comm (15 chars + space = 16 total)
@@ -1431,7 +1428,7 @@ impl MainPanel {
                 // Calculate: m_resident - m_share (both in KB)
                 let m_priv = process.m_resident.saturating_sub(process.m_share);
                 if is_shadowed {
-                    str.append(&format!("{:>5} ", m_priv), shadow_color);
+                    str.append(&format!("{m_priv:>5} "), shadow_color);
                 } else {
                     print_kbytes(str, m_priv as u64, coloring, crt);
                 }
@@ -2131,7 +2128,7 @@ fn contains_ignore_ascii_case(haystack: &str, needle: &str) -> bool {
 
 impl Default for MainPanel {
     fn default() -> Self {
-        MainPanel::new()
+        Self::new()
     }
 }
 

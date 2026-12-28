@@ -34,7 +34,7 @@ impl Default for SwapMeter {
 
 impl SwapMeter {
     pub fn new() -> Self {
-        SwapMeter {
+        Self {
             mode: MeterMode::Bar,
             used: 0.0,
             cache: 0.0,
@@ -264,14 +264,14 @@ mod tests {
         assert_eq!(human_unit(1024.0), "1.00M");
         assert_eq!(human_unit(2048.0), "2.00M");
         assert_eq!(human_unit(10240.0), "10.0M");
-        assert_eq!(human_unit(102400.0), "100M");
+        assert_eq!(human_unit(102_400.0), "100M");
     }
 
     #[test]
     fn test_human_unit_gigabytes() {
-        assert_eq!(human_unit(1048576.0), "1.00G");
-        assert_eq!(human_unit(8388608.0), "8.00G");
-        assert_eq!(human_unit(16777216.0), "16.0G");
+        assert_eq!(human_unit(1_048_576.0), "1.00G");
+        assert_eq!(human_unit(8_388_608.0), "8.00G");
+        assert_eq!(human_unit(16_777_216.0), "16.0G");
     }
 
     #[test]

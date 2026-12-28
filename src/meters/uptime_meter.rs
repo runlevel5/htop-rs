@@ -16,7 +16,7 @@ pub struct UptimeMeter {
 
 impl UptimeMeter {
     pub fn new() -> Self {
-        UptimeMeter {
+        Self {
             mode: MeterMode::Text,
             uptime: Duration::default(),
         }
@@ -39,16 +39,16 @@ impl UptimeMeter {
         let days = total_secs / 86400;
 
         let days_str = if days > 100 {
-            format!("{} days(!), ", days)
+            format!("{days} days(!), ")
         } else if days > 1 {
-            format!("{} days, ", days)
+            format!("{days} days, ")
         } else if days == 1 {
             "1 day, ".to_string()
         } else {
             String::new()
         };
 
-        format!("{}{:02}:{:02}:{:02}", days_str, hours, minutes, seconds)
+        format!("{days_str}{hours:02}:{minutes:02}:{seconds:02}")
     }
 
     /// Format uptime for LED mode (compact format for LED digits)
@@ -65,11 +65,11 @@ impl UptimeMeter {
         let days = total_secs / 86400;
 
         if days > 1 {
-            format!("{} days, {:02}:{:02}:{:02}", days, hours, minutes, seconds)
+            format!("{days} days, {hours:02}:{minutes:02}:{seconds:02}")
         } else if days == 1 {
-            format!("1 day, {:02}:{:02}:{:02}", hours, minutes, seconds)
+            format!("1 day, {hours:02}:{minutes:02}:{seconds:02}")
         } else {
-            format!("{:02}:{:02}:{:02}", hours, minutes, seconds)
+            format!("{hours:02}:{minutes:02}:{seconds:02}")
         }
     }
 }
@@ -269,12 +269,12 @@ mod tests {
     fn test_uptime_meter_update() {
         let mut meter = UptimeMeter::new();
         let machine = Machine {
-            uptime: Duration::from_secs(123456),
+            uptime: Duration::from_secs(123_456),
             ..Default::default()
         };
         meter.update(&machine);
 
-        assert_eq!(meter.uptime, Duration::from_secs(123456));
+        assert_eq!(meter.uptime, Duration::from_secs(123_456));
     }
 
     // ==================== Meter Trait Tests ====================

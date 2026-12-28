@@ -18,7 +18,7 @@ fn main() {
     let start = Instant::now();
     let all_procs: Vec<_> = procfs::process::all_processes()
         .unwrap()
-        .filter_map(|p| p.ok())
+        .filter_map(Result::ok)
         .collect();
     let all_procs_time = start.elapsed();
     println!(
@@ -111,7 +111,7 @@ fn main() {
         // tasks()
         let start = Instant::now();
         if let Ok(tasks) = proc.tasks() {
-            let task_list: Vec<_> = tasks.filter_map(|t| t.ok()).collect();
+            let task_list: Vec<_> = tasks.filter_map(Result::ok).collect();
             total_tasks += task_list.len();
             tasks_time += start.elapsed();
             tasks_count += 1;
@@ -211,7 +211,7 @@ fn main() {
     let mut full_scan_count = 0;
     for proc in procfs::process::all_processes()
         .unwrap()
-        .filter_map(|p| p.ok())
+        .filter_map(Result::ok)
     {
         let _ = proc.stat();
         let _ = proc.status();
@@ -232,7 +232,7 @@ fn main() {
     let start = Instant::now();
     let pids: Vec<i32> = procfs::process::all_processes()
         .unwrap()
-        .filter_map(|p| p.ok())
+        .filter_map(Result::ok)
         .filter_map(|p| p.stat().ok().map(|s| s.pid))
         .collect();
     let minimal_scan_time = start.elapsed();
@@ -250,7 +250,7 @@ fn main() {
     let start = Instant::now();
     let mut raw_count = 0;
     for pid in &pids {
-        let path = format!("/proc/{}/stat", pid);
+        let path = format!("/proc/{pid}/stat");
         if let Ok(content) = std::fs::read_to_string(&path) {
             let _ = content; // Just read, don't parse
             raw_count += 1;
@@ -283,10 +283,7 @@ fn main() {
         parsed_count,
         parsed_time.as_secs_f64() * 1_000_000.0 / parsed_count as f64
     );
-    println!(
-        "  Total comm string bytes allocated: {} bytes",
-        total_comm_len
-    );
+    println!("  Total comm string bytes allocated: {total_comm_len} bytes");
 
     // Measure cmdline allocation overhead
     let start = Instant::now();
@@ -298,7 +295,7 @@ fn main() {
             && let Ok(cmdline) = proc.cmdline()
         {
             total_cmdline_parts += cmdline.len();
-            total_cmdline_bytes += cmdline.iter().map(|s| s.len()).sum::<usize>();
+            total_cmdline_bytes += cmdline.iter().map(String::len).sum::<usize>();
             cmdline_count += 1;
         }
     }
@@ -308,8 +305,8 @@ fn main() {
         cmdline_time.as_secs_f64() * 1000.0,
         cmdline_count
     );
-    println!("  Total Vec<String> parts: {}", total_cmdline_parts);
-    println!("  Total string bytes: {} bytes", total_cmdline_bytes);
+    println!("  Total Vec<String> parts: {total_cmdline_parts}");
+    println!("  Total string bytes: {total_cmdline_bytes} bytes");
     println!(
         "  Avg parts per process: {:.1}",
         total_cmdline_parts as f64 / cmdline_count as f64
@@ -335,7 +332,7 @@ fn main() {
 
     for pid in &pids {
         // OOM score
-        let path = format!("/proc/{}/oom_score", pid);
+        let path = format!("/proc/{pid}/oom_score");
         let start = Instant::now();
         if std::fs::read_to_string(&path).is_ok() {
             oom_time += start.elapsed();
@@ -343,7 +340,7 @@ fn main() {
         }
 
         // CWD (symlink read)
-        let path = format!("/proc/{}/cwd", pid);
+        let path = format!("/proc/{pid}/cwd");
         let start = Instant::now();
         if std::fs::read_link(&path).is_ok() {
             cwd_time += start.elapsed();
@@ -351,7 +348,7 @@ fn main() {
         }
 
         // smaps_rollup (expensive!)
-        let path = format!("/proc/{}/smaps_rollup", pid);
+        let path = format!("/proc/{pid}/smaps_rollup");
         let start = Instant::now();
         if std::fs::read_to_string(&path).is_ok() {
             smaps_time += start.elapsed();
@@ -359,7 +356,7 @@ fn main() {
         }
 
         // autogroup
-        let path = format!("/proc/{}/autogroup", pid);
+        let path = format!("/proc/{pid}/autogroup");
         let start = Instant::now();
         if std::fs::read_to_string(&path).is_ok() {
             autogroup_time += start.elapsed();
@@ -367,7 +364,7 @@ fn main() {
         }
 
         // Security attributes
-        let path = format!("/proc/{}/attr/current", pid);
+        let path = format!("/proc/{pid}/attr/current");
         let start = Instant::now();
         if std::fs::read_to_string(&path).is_ok() {
             secattr_time += start.elapsed();
@@ -538,7 +535,7 @@ fn main() {
     // Collect PIDs first
     let pids: Vec<i32> = procfs::process::all_processes()
         .unwrap()
-        .filter_map(|p| p.ok())
+        .filter_map(Result::ok)
         .filter_map(|p| p.stat().ok().map(|s| s.pid))
         .collect();
 
@@ -563,7 +560,7 @@ fn main() {
 
     // Test with different thread counts
     let max_threads = std::thread::available_parallelism()
-        .map(|n| n.get())
+        .map(std::num::NonZero::get)
         .unwrap_or(4);
 
     for num_threads in [2, 4, 8, 16, max_threads]
@@ -623,8 +620,8 @@ fn main() {
         if let Ok(proc) = procfs::process::Process::new(pid) {
             let _ = proc.statm();
             let _ = proc.cgroups();
-            let _ = std::fs::read_to_string(format!("/proc/{}/oom_score", pid));
-            let _ = std::fs::read_to_string(format!("/proc/{}/smaps_rollup", pid));
+            let _ = std::fs::read_to_string(format!("/proc/{pid}/oom_score"));
+            let _ = std::fs::read_to_string(format!("/proc/{pid}/smaps_rollup"));
         }
     }
     let exp_seq_time = exp_seq_start.elapsed();
@@ -651,8 +648,8 @@ fn main() {
                         if let Ok(proc) = procfs::process::Process::new(pid) {
                             let _ = proc.statm();
                             let _ = proc.cgroups();
-                            let _ = std::fs::read_to_string(format!("/proc/{}/oom_score", pid));
-                            let _ = std::fs::read_to_string(format!("/proc/{}/smaps_rollup", pid));
+                            let _ = std::fs::read_to_string(format!("/proc/{pid}/oom_score"));
+                            let _ = std::fs::read_to_string(format!("/proc/{pid}/smaps_rollup"));
                         }
                     }
                 })
@@ -694,8 +691,8 @@ fn main() {
             if let Ok(proc) = procfs::process::Process::new(pid) {
                 let statm = proc.statm().ok();
                 let cgroups = proc.cgroups().ok();
-                let oom = std::fs::read_to_string(format!("/proc/{}/oom_score", pid)).ok();
-                let smaps = std::fs::read_to_string(format!("/proc/{}/smaps_rollup", pid)).ok();
+                let oom = std::fs::read_to_string(format!("/proc/{pid}/oom_score")).ok();
+                let smaps = std::fs::read_to_string(format!("/proc/{pid}/smaps_rollup")).ok();
                 Some((
                     pid,
                     statm.is_some(),

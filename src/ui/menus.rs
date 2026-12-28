@@ -468,9 +468,9 @@ pub fn show_kill_menu(crt: &mut Crt, machine: &mut Machine, ctx: &mut KillMenuCo
             for sig in rtmin..=rtmax {
                 let n = sig - rtmin;
                 let name = if n == 0 {
-                    format!("{:2} SIGRTMIN", sig)
+                    format!("{sig:2} SIGRTMIN")
                 } else {
-                    format!("{:2} SIGRTMIN+{}", sig, n)
+                    format!("{sig:2} SIGRTMIN+{n}")
                 };
                 signals.push((name, sig));
             }

@@ -78,7 +78,7 @@ fn list_kernel_threads_linux() {
 
                 // Check if kernel thread
                 // PF_KTHREAD = 0x00200000 (from Linux kernel headers)
-                const PF_KTHREAD: u64 = 0x00200000;
+                const PF_KTHREAD: u64 = 0x0020_0000;
                 let is_kthread_by_flag = (flags & PF_KTHREAD) != 0;
                 let is_kthread_by_ppid = ppid == 2 || pid == 2;
                 let is_kernel_thread = is_kthread_by_flag || is_kthread_by_ppid;
@@ -92,7 +92,7 @@ fn list_kernel_threads_linux() {
                     .to_string();
 
                 let cmdline_display = if cmdline.is_empty() {
-                    format!("[{}]", comm) // Kernel threads have empty cmdline
+                    format!("[{comm}]") // Kernel threads have empty cmdline
                 } else {
                     cmdline.chars().take(40).collect()
                 };
@@ -199,12 +199,12 @@ fn list_kernel_threads_macos() {
 
     println!("\n--- Kernel-like Processes ---");
     for (pid, ppid, uid, comm) in kernel_like.iter().take(20) {
-        println!("{:<8} {:<8} {:<8} {}", pid, ppid, uid, comm);
+        println!("{pid:<8} {ppid:<8} {uid:<8} {comm}");
     }
 
     println!("\n--- Sample User Processes (first 10) ---");
     for (pid, ppid, uid, comm) in user_procs.iter().take(10) {
-        println!("{:<8} {:<8} {:<8} {}", pid, ppid, uid, comm);
+        println!("{pid:<8} {ppid:<8} {uid:<8} {comm}");
     }
 
     println!("\n=== Summary ===");

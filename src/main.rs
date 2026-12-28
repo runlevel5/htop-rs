@@ -46,13 +46,13 @@ fn license_display() -> &'static str {
 }
 
 fn print_version_full() {
-    println!("htop {}", VERSION);
-    println!("{}", COPYRIGHT);
+    println!("htop {VERSION}");
+    println!("{COPYRIGHT}");
     println!("Released under the {}.", license_display());
 }
 
 fn print_version() {
-    println!("htop {}", VERSION);
+    println!("htop {VERSION}");
 }
 
 fn print_help() {
@@ -181,9 +181,9 @@ fn main() -> Result<()> {
     // Set up panic hook to write backtrace to file
     std::panic::set_hook(Box::new(|panic_info| {
         let backtrace = std::backtrace::Backtrace::force_capture();
-        let msg = format!("PANIC: {}\n\nBacktrace:\n{}", panic_info, backtrace);
+        let msg = format!("PANIC: {panic_info}\n\nBacktrace:\n{backtrace}");
         let _ = std::fs::write("/tmp/htop-rs-panic.log", &msg);
-        eprintln!("{}", msg);
+        eprintln!("{msg}");
     }));
 
     // Configure rayon thread pool early, before any parallel operations.
@@ -231,7 +231,7 @@ fn main() -> Result<()> {
     // Create settings and load from config file
     let mut settings = Settings::new();
     if let Err(e) = settings.load() {
-        eprintln!("Warning: Failed to load settings: {}", e);
+        eprintln!("Warning: Failed to load settings: {e}");
     }
 
     // Apply command line arguments
@@ -258,7 +258,7 @@ fn main() -> Result<()> {
         Some(name) => match core::ProcessField::from_name(name) {
             Some(field) => Some(field),
             None => {
-                eprintln!("Error: invalid column \"{}\".", name);
+                eprintln!("Error: invalid column \"{name}\".");
                 std::process::exit(1);
             }
         },
@@ -310,7 +310,7 @@ fn main() -> Result<()> {
     if settings.changed
         && let Err(e) = settings.write()
     {
-        eprintln!("Warning: Failed to save settings: {}", e);
+        eprintln!("Warning: Failed to save settings: {e}");
     }
 
     Ok(())

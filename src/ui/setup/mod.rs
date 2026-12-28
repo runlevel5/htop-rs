@@ -343,7 +343,7 @@ impl SetupScreen {
             ("", ""),
         ]);
 
-        SetupScreen {
+        Self {
             category: SetupCategory::DisplayOptions,
             category_index: 0,
             categories_panel,
@@ -388,7 +388,7 @@ impl SetupScreen {
 
     fn build_display_options(current_screen_name: &str) -> Vec<OptionItem> {
         // Build the first item with the current screen name, like C htop does at construction time
-        let tab_header = format!("For current screen tab: {}", current_screen_name);
+        let tab_header = format!("For current screen tab: {current_screen_name}");
         vec![
             OptionItem::text(&tab_header),
             OptionItem::check("Tree view", SettingField::TreeView),
@@ -1059,7 +1059,7 @@ impl SetupScreen {
                     // Use UTF-8 up-down arrow like C htop
                     let prefix = "↕ ";
                     let max_len = (w - 1) as usize;
-                    let prefixed = format!("{}{}", prefix, display);
+                    let prefixed = format!("{prefix}{display}");
                     prefixed.chars().take(max_len).collect::<String>()
                 } else {
                     display.chars().take((w - 1) as usize).collect::<String>()
@@ -1301,7 +1301,7 @@ impl SetupScreen {
             // Get display name (with renaming support)
             let display = if is_selected && has_focus && screens_renaming {
                 // Show rename buffer with cursor
-                format!("{}_", screens_rename_buffer)
+                format!("{screens_rename_buffer}_")
             } else {
                 screen.heading.clone()
             };
@@ -1310,7 +1310,7 @@ impl SetupScreen {
             let display_text = if is_selected && has_focus && screens_moving && !screens_renaming {
                 let prefix = "↕ ";
                 let max_len = (w - 1) as usize;
-                let prefixed = format!("{}{}", prefix, display);
+                let prefixed = format!("{prefix}{display}");
                 prefixed.chars().take(max_len).collect::<String>()
             } else {
                 display.chars().take((w - 1) as usize).collect::<String>()
@@ -1416,7 +1416,7 @@ impl SetupScreen {
             let display_text = if is_selected && has_focus && columns_moving {
                 let prefix = "↕ ";
                 let max_len = (w - 1) as usize;
-                let prefixed = format!("{}{}", prefix, display);
+                let prefixed = format!("{prefix}{display}");
                 prefixed.chars().take(max_len).collect::<String>()
             } else {
                 display.chars().take((w - 1) as usize).collect::<String>()
@@ -1891,7 +1891,7 @@ impl SetupScreen {
                             let col_is_empty = settings
                                 .header_columns
                                 .get(new_focus)
-                                .map(|c| c.is_empty())
+                                .map(Vec::is_empty)
                                 .unwrap_or(true);
                             if !col_is_empty {
                                 break;
@@ -1902,7 +1902,7 @@ impl SetupScreen {
                         let final_col_empty = settings
                             .header_columns
                             .get(new_focus)
-                            .map(|c| c.is_empty())
+                            .map(Vec::is_empty)
                             .unwrap_or(true);
                         if final_col_empty && new_focus == 0 {
                             // Column 0 is empty, go to categories
@@ -1931,7 +1931,7 @@ impl SetupScreen {
                             let col_is_empty = settings
                                 .header_columns
                                 .get(new_focus)
-                                .map(|c| c.is_empty())
+                                .map(Vec::is_empty)
                                 .unwrap_or(true);
                             if !col_is_empty {
                                 break;
@@ -2741,7 +2741,7 @@ impl SetupScreen {
                 let len = settings
                     .header_columns
                     .get(col_idx)
-                    .map(|c| c.len())
+                    .map(Vec::len)
                     .unwrap_or(0);
                 if *sel >= len && len > 0 {
                     *sel = len - 1;
@@ -2804,7 +2804,7 @@ impl SetupScreen {
                 let len = settings
                     .header_columns
                     .get(col_idx)
-                    .map(|c| c.len())
+                    .map(Vec::len)
                     .unwrap_or(0);
                 if *sel >= len && len > 0 {
                     *sel = len - 1;
@@ -3425,11 +3425,7 @@ impl SetupScreen {
                                 // Clicked on empty space: append to bottom
                                 if source_col == col {
                                     // Same column: length already reduced by 1 after remove
-                                    settings
-                                        .header_columns
-                                        .get(col)
-                                        .map(|c| c.len())
-                                        .unwrap_or(0)
+                                    settings.header_columns.get(col).map(Vec::len).unwrap_or(0)
                                 } else {
                                     // Different column: use original length
                                     target_col_len

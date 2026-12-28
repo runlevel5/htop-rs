@@ -21,7 +21,7 @@ pub struct ClockMeter {
 
 impl ClockMeter {
     pub fn new() -> Self {
-        ClockMeter {
+        Self {
             mode: MeterMode::Text,
             time_str: String::new(),
         }

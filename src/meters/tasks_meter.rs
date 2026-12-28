@@ -53,7 +53,7 @@ impl Default for TasksMeter {
 
 impl TasksMeter {
     pub fn new() -> Self {
-        TasksMeter::default()
+        Self::default()
     }
 }
 

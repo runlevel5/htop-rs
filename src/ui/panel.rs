@@ -41,14 +41,14 @@ pub struct TextItem {
 
 impl TextItem {
     pub fn new(text: &str) -> Self {
-        TextItem {
+        Self {
             text: text.to_string(),
             attr: A_NORMAL,
         }
     }
 
     pub fn with_attr(text: &str, attr: attr_t) -> Self {
-        TextItem {
+        Self {
             text: text.to_string(),
             attr,
         }
@@ -74,7 +74,7 @@ pub struct ListItem {
 
 impl ListItem {
     pub fn new(value: &str, key: i32) -> Self {
-        ListItem {
+        Self {
             value: value.to_string(),
             key,
         }
@@ -126,7 +126,7 @@ pub struct Panel {
 impl Panel {
     /// Create a new panel
     pub fn new(x: i32, y: i32, w: i32, h: i32) -> Self {
-        Panel {
+        Self {
             x,
             y,
             w,

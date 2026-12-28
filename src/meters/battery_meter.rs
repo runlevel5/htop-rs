@@ -43,7 +43,7 @@ impl Default for BatteryMeter {
 
 impl BatteryMeter {
     pub fn new() -> Self {
-        BatteryMeter::default()
+        Self::default()
     }
 
     pub(crate) fn format_battery(&self) -> String {

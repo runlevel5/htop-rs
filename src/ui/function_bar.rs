@@ -36,7 +36,7 @@ pub struct FunctionBarItem {
 
 impl FunctionBarItem {
     pub fn new(key: &str, label: &str) -> Self {
-        FunctionBarItem {
+        Self {
             key: key.to_string(),
             label: label.to_string(),
             enabled: true,
@@ -44,7 +44,7 @@ impl FunctionBarItem {
     }
 
     pub fn disabled(key: &str, label: &str) -> Self {
-        FunctionBarItem {
+        Self {
             key: key.to_string(),
             label: label.to_string(),
             enabled: false,
@@ -61,7 +61,7 @@ pub struct FunctionBar {
 impl FunctionBar {
     /// Create a new function bar with default labels
     pub fn new() -> Self {
-        FunctionBar {
+        Self {
             items: DEFAULT_FUNCTIONS
                 .iter()
                 .map(|(k, v)| FunctionBarItem::new(k, v))
@@ -81,7 +81,7 @@ impl FunctionBar {
                     None
                 } else {
                     // Format label to be 6 chars wide
-                    let formatted_label = format!("{:6}", label);
+                    let formatted_label = format!("{label:6}");
                     let key_str = if key.is_empty() {
                         format!("F{}", i + 1)
                     } else {
@@ -92,12 +92,12 @@ impl FunctionBar {
             })
             .collect();
 
-        FunctionBar { items }
+        Self { items }
     }
 
     /// Create a function bar with custom labels (backward compatibility)
     pub fn with_functions(functions: Vec<(String, String)>) -> Self {
-        FunctionBar {
+        Self {
             items: functions
                 .into_iter()
                 .map(|(k, v)| FunctionBarItem::new(&k, &v))
@@ -107,7 +107,7 @@ impl FunctionBar {
 
     /// Create a simple Enter/Esc function bar (like C htop FunctionBar_newEnterEsc)
     pub fn new_enter_esc(enter_label: &str, esc_label: &str) -> Self {
-        FunctionBar {
+        Self {
             items: vec![
                 FunctionBarItem::new("Enter", enter_label),
                 FunctionBarItem::new("Esc", esc_label),
@@ -266,6 +266,6 @@ impl FunctionBar {
 
 impl Default for FunctionBar {
     fn default() -> Self {
-        FunctionBar::new()
+        Self::new()
     }
 }

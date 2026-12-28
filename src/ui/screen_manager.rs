@@ -108,7 +108,7 @@ const SCAN_POLL_MS: u64 = 5;
 impl ScreenManager {
     /// Create a new screen manager
     pub fn new(header: Header, _machine: &mut Machine, settings: &Settings) -> Self {
-        ScreenManager {
+        Self {
             header,
             main_panel: MainPanel::new(),
             function_bar: FunctionBar::new(),
@@ -626,7 +626,7 @@ impl ScreenManager {
                 let elapsed_ms = self.last_update.elapsed().as_millis() as u64;
                 let remaining_ms = delay_ms.saturating_sub(elapsed_ms);
                 let remaining_secs = remaining_ms as f64 / 1000.0;
-                let counter_str = format!("{:.1}s", remaining_secs);
+                let counter_str = format!("{remaining_secs:.1}s");
                 let counter_x = crt.width() - counter_str.len() as i32;
                 crt.mv(y, counter_x);
                 crt.attrset(crt.color(ColorElement::MeterText));

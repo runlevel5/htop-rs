@@ -12,7 +12,7 @@ pub struct BlankMeter {
 
 impl BlankMeter {
     pub fn new() -> Self {
-        BlankMeter::default()
+        Self::default()
     }
 }
 

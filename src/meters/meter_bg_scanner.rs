@@ -206,7 +206,7 @@ fn collect_battery_data() -> Option<MeterExpensiveData> {
     let mut ac_presence = ACPresence::Unknown;
 
     if let Ok(entries) = fs::read_dir(power_supply_path) {
-        for entry in entries.filter_map(|e| e.ok()) {
+        for entry in entries.filter_map(Result::ok) {
             let path = entry.path();
             let name = entry.file_name();
             let name_str = name.to_string_lossy();
