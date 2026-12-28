@@ -150,7 +150,8 @@ pub fn scan_cpu(machine: &mut Machine) {
     let cpu_count = kernel_stats.cpu_time.len();
 
     // Initialize CPU data if needed
-    if machine.cpus.len() != cpu_count {
+    let count_changed = machine.cpus.len() != cpu_count;
+    if count_changed {
         machine.cpus.clear();
         for _ in 0..cpu_count {
             machine.cpus.push(CpuData::new());
@@ -171,8 +172,14 @@ pub fn scan_cpu(machine: &mut Machine) {
         *guard = Some(total.clone());
     }
 
-    // Update per-CPU data
-    let prev_times = PREV_CPU_TIMES.lock().ok().and_then(|mut g| g.take());
+    // Update per-CPU data. /proc/stat lists online CPUs in order, so after a
+    // count change a position may be another CPU: skip one sample rather than
+    // diffing against that CPU's counters.
+    let prev_times = PREV_CPU_TIMES
+        .lock()
+        .ok()
+        .and_then(|mut g| g.take())
+        .filter(|_| !count_changed);
     let prev_map: HashMap<usize, &CpuTime> = prev_times
         .as_ref()
         .map(|v| v.iter().enumerate().collect())
@@ -241,29 +248,23 @@ fn update_cpu_data(cpu: &mut CpuData, current: &CpuTime, prev: Option<&CpuTime>)
             + current.softirq.unwrap_or(0)
             + current.steal.unwrap_or(0);
 
-        let total_delta = (curr_total - prev_total) as f64;
+        // Counters only grow; saturate in case one went backwards
+        let delta = |current: u64, prev: u64| current.saturating_sub(prev) as f64;
+        let total_delta = delta(curr_total, prev_total);
 
         if total_delta > 0.0 {
-            cpu.user_percent = ((current.user - prev.user) as f64 / total_delta) * 100.0;
-            cpu.nice_percent = ((current.nice - prev.nice) as f64 / total_delta) * 100.0;
-            cpu.system_percent = ((current.system - prev.system) as f64 / total_delta) * 100.0;
-            cpu.irq_percent =
-                ((current.irq.unwrap_or(0) - prev.irq.unwrap_or(0)) as f64 / total_delta) * 100.0;
-            cpu.softirq_percent =
-                ((current.softirq.unwrap_or(0) - prev.softirq.unwrap_or(0)) as f64 / total_delta)
-                    * 100.0;
-            cpu.steal_percent = ((current.steal.unwrap_or(0) - prev.steal.unwrap_or(0)) as f64
-                / total_delta)
-                * 100.0;
-            cpu.guest_percent = ((current.guest.unwrap_or(0) - prev.guest.unwrap_or(0)) as f64
-                / total_delta)
-                * 100.0;
-            cpu.iowait_percent = ((current.iowait.unwrap_or(0) - prev.iowait.unwrap_or(0)) as f64
-                / total_delta)
-                * 100.0;
-
-            let idle_delta = (current.idle - prev.idle) as f64;
-            cpu.total_percent = 100.0 - (idle_delta / total_delta) * 100.0;
+            let percent = |current: Option<u64>, prev: Option<u64>| {
+                delta(current.unwrap_or(0), prev.unwrap_or(0)) / total_delta * 100.0
+            };
+            cpu.user_percent = delta(current.user, prev.user) / total_delta * 100.0;
+            cpu.nice_percent = delta(current.nice, prev.nice) / total_delta * 100.0;
+            cpu.system_percent = delta(current.system, prev.system) / total_delta * 100.0;
+            cpu.irq_percent = percent(current.irq, prev.irq);
+            cpu.softirq_percent = percent(current.softirq, prev.softirq);
+            cpu.steal_percent = percent(current.steal, prev.steal);
+            cpu.guest_percent = percent(current.guest, prev.guest);
+            cpu.iowait_percent = percent(current.iowait, prev.iowait);
+            cpu.total_percent = 100.0 - delta(current.idle, prev.idle) / total_delta * 100.0;
         }
     }
 

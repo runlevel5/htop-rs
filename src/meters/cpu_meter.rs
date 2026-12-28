@@ -46,12 +46,14 @@ pub struct CpuMeter {
     cpu_count: usize,
     /// Graph data for historical display
     /// For single CPU/Average modes, only index 0 is used.
-    /// For All/Left/Right modes, one entry per CPU in the range.
+    /// For All/Left/Right modes, one entry per position in the CPU range.
     graph_data: Vec<GraphData>,
     /// Stacked graph data for historical display with per-component colors
     /// For single CPU/Average modes, only index 0 is used.
-    /// For All/Left/Right modes, one entry per CPU in the range.
+    /// For All/Left/Right modes, one entry per position in the CPU range.
     stacked_graph_data: Vec<CpuStackedGraphData>,
+    /// The CPU range the per-CPU history above belongs to
+    history_range: (usize, usize),
 }
 
 impl CpuMeter {
@@ -72,6 +74,19 @@ impl CpuMeter {
             cpu_count: 1,
             graph_data: vec![GraphData::new()],
             stacked_graph_data: vec![CpuStackedGraphData::new()],
+            history_range: (0, 0),
+        }
+    }
+
+    /// Start the per-CPU graph history afresh when the meter's CPU range
+    /// changes (the CPU count changed), as C htop rebuilds its meters then.
+    /// History is kept by position in the range, so after such a change a
+    /// position would show another CPU's past values.
+    fn follow_cpu_range(&mut self, range: (usize, usize)) {
+        if self.history_range != range {
+            self.history_range = range;
+            self.graph_data.clear();
+            self.stacked_graph_data.clear();
         }
     }
 
@@ -722,7 +737,7 @@ impl Meter for CpuMeter {
                             return;
                         }
 
-                        // Ensure we have enough graph data entries
+                        self.follow_cpu_range((start_cpu, end_cpu));
                         if self.graph_data.len() < num_cpus {
                             self.graph_data.resize_with(num_cpus, GraphData::new);
                         }
@@ -942,7 +957,7 @@ impl Meter for CpuMeter {
                             return;
                         }
 
-                        // Ensure we have enough stacked graph data entries
+                        self.follow_cpu_range((start_cpu, end_cpu));
                         if self.stacked_graph_data.len() < num_cpus {
                             self.stacked_graph_data
                                 .resize_with(num_cpus, CpuStackedGraphData::new);
@@ -1081,7 +1096,23 @@ impl Meter for CpuMeter {
 #[cfg(test)]
 mod tests {
     use super::*;
+
     use crate::core::{CpuData, Machine};
+
+    #[test]
+    fn graph_history_restarts_when_the_cpu_range_moves() {
+        let mut meter = CpuMeter::right(1);
+        meter.follow_cpu_range((5, 10));
+        meter.graph_data.resize_with(5, GraphData::new);
+        meter.graph_data[1].record(0.5, 0);
+        // Same range: the history is kept
+        meter.follow_cpu_range((5, 10));
+        assert_eq!(meter.graph_data[1].values.last(), Some(&0.5));
+        // 12 CPUs: the right-hand half now starts at 6, so position 1 would
+        // be CPU 7 instead of CPU 6; the history starts afresh
+        meter.follow_cpu_range((6, 12));
+        assert!(meter.graph_data.is_empty() && meter.stacked_graph_data.is_empty());
+    }
 
     // =========================================================================
     // Helper functions for creating test data
