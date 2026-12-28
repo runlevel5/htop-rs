@@ -567,24 +567,22 @@ impl<'r, 'c> FieldWriter<'r, 'c> {
         if !settings.highlight_base_name {
             return;
         }
+        // The row is indexed by character
         if p.cmdline.is_some() {
-            let basename_len = p
-                .cmdline_basename_end
-                .saturating_sub(p.cmdline_basename_start);
-            if basename_len > 0 {
+            let (name_start, len) = p.cmdline_basename_chars();
+            if len > 0 {
                 let offset = if settings.show_program_path {
-                    p.cmdline_basename_start
+                    name_start
                 } else {
                     0
                 };
                 let hl_start = start + offset;
-                self.str
-                    .set_attr(hl_start, hl_start + basename_len, basename_attr);
+                self.str.set_attr(hl_start, hl_start + len, basename_attr);
             }
         } else {
             // No cmdline (kernel thread): the whole command is the name
-            self.str
-                .set_attr(start, start + command.len(), basename_attr);
+            let len = command.chars().count();
+            self.str.set_attr(start, start + len, basename_attr);
         }
     }
 }

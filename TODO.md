@@ -152,6 +152,21 @@ own; they make the code safer or easier to read.
 - Very long functions: `show_strace`, the CPU meter `draw` and `handle_key`
   (400 to 600 lines each).
 
+## Differences from C htop
+
+The merged command (`Process::build_merged_command` and its helpers) differs
+from C htop's `Process_makeCommandStr` in ways that change ordinary output:
+
+- comm counts as the exe's name when it is a prefix of it. C needs an exact
+  match unless comm was cut to 15 bytes, so for exe `python3.12` and comm
+  `python3` it shows `python3.12│python3│…` where we hide `python3`.
+- Stripping a relative exe path (`bin/app` for `/usr/bin/app`) never matches:
+  the program name of a relative first argument starts at 0, where C starts
+  it after the last `/`.
+- C's exe match also corrects the program name's range (start and length),
+  which the plain command uses; ours does not, so a rewritten argv such as
+  `gdm-session-worker [pam/gdm-autologin]` highlights the whole argument.
+
 ## Verifying Changes
 
 - `HTOP_DEBUG_TIMING=1` prints per-phase tick timings on the UI thread, the
