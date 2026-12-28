@@ -45,7 +45,7 @@ impl Default for LoadAverageMeter {
 
 impl LoadAverageMeter {
     pub fn new() -> Self {
-        LoadAverageMeter::default()
+        Self::default()
     }
 
     /// Get the color for the load bar based on C htop logic:
@@ -232,7 +232,7 @@ impl Default for LoadMeter {
 
 impl LoadMeter {
     pub fn new() -> Self {
-        LoadMeter::default()
+        Self::default()
     }
 
     /// Get the color for the load bar based on C htop logic:

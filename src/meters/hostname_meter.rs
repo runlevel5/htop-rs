@@ -16,7 +16,7 @@ pub struct HostnameMeter {
 
 impl HostnameMeter {
     pub fn new() -> Self {
-        HostnameMeter {
+        Self {
             mode: MeterMode::Text,
             hostname: String::new(),
         }

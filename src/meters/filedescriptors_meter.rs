@@ -87,7 +87,7 @@ impl FileDescriptorsMeter {
             None => "unknown/unknown".to_string(),
             Some(used) => {
                 if self.is_unlimited() {
-                    format!("{}/unlimited", used)
+                    format!("{used}/unlimited")
                 } else {
                     format!("{}/{}", used, self.fd_max.unwrap_or(0))
                 }

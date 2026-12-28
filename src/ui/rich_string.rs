@@ -17,13 +17,13 @@ pub struct RichChar {
 
 impl RichChar {
     pub fn new(ch: char, attr: attr_t) -> Self {
-        RichChar { ch, attr }
+        Self { ch, attr }
     }
 }
 
 impl Default for RichChar {
     fn default() -> Self {
-        RichChar {
+        Self {
             ch: ' ',
             attr: A_NORMAL,
         }
@@ -39,12 +39,12 @@ pub struct RichString {
 impl RichString {
     /// Create an empty RichString
     pub fn new() -> Self {
-        RichString { chars: Vec::new() }
+        Self { chars: Vec::new() }
     }
 
     /// Create a RichString with initial capacity
     pub fn with_capacity(capacity: usize) -> Self {
-        RichString {
+        Self {
             chars: Vec::with_capacity(capacity),
         }
     }
@@ -94,7 +94,7 @@ impl RichString {
     }
 
     /// Append another RichString
-    pub fn append_rich(&mut self, other: &RichString) {
+    pub fn append_rich(&mut self, other: &Self) {
         self.chars.extend_from_slice(&other.chars);
     }
 
@@ -324,7 +324,7 @@ impl RichString {
 
 impl From<&str> for RichString {
     fn from(s: &str) -> Self {
-        let mut rs = RichString::new();
+        let mut rs = Self::new();
         rs.append(s, A_NORMAL);
         rs
     }

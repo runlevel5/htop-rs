@@ -44,7 +44,7 @@ impl Default for NetworkIOMeter {
 
 impl NetworkIOMeter {
     pub fn new() -> Self {
-        NetworkIOMeter {
+        Self {
             mode: MeterMode::Text, // Default to text mode like C htop
             status: RateStatus::Init,
             receive_rate: 0.0,

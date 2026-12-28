@@ -143,7 +143,7 @@ fn collect_for_pid(
 
     // OOM score
     if flags.contains(ScanFlags::OOM)
-        && let Ok(oom) = std::fs::read_to_string(format!("/proc/{}/oom_score", pid))
+        && let Ok(oom) = std::fs::read_to_string(format!("/proc/{pid}/oom_score"))
         && let Ok(score) = oom.trim().parse::<i32>()
     {
         data.oom_score = Some(score);
@@ -151,7 +151,7 @@ fn collect_for_pid(
 
     // SMAPS (PSS, Swap, SwapPss)
     if flags.contains(ScanFlags::SMAPS)
-        && let Ok(content) = std::fs::read_to_string(format!("/proc/{}/smaps_rollup", pid))
+        && let Ok(content) = std::fs::read_to_string(format!("/proc/{pid}/smaps_rollup"))
     {
         for line in content.lines() {
             if let Some(rest) = line.strip_prefix("Pss:") {
@@ -172,7 +172,7 @@ fn collect_for_pid(
 
     // Autogroup
     if flags.contains(ScanFlags::AUTOGROUP)
-        && let Ok(content) = std::fs::read_to_string(format!("/proc/{}/autogroup", pid))
+        && let Ok(content) = std::fs::read_to_string(format!("/proc/{pid}/autogroup"))
     {
         // Format: "/autogroup-ID nice NICE"
         let parts: Vec<&str> = content.split_whitespace().collect();
@@ -192,7 +192,7 @@ fn collect_for_pid(
 
     // Security attribute
     if flags.contains(ScanFlags::SEC_ATTR)
-        && let Ok(attr) = std::fs::read_to_string(format!("/proc/{}/attr/current", pid))
+        && let Ok(attr) = std::fs::read_to_string(format!("/proc/{pid}/attr/current"))
     {
         let attr = attr.trim().trim_end_matches('\0').to_string();
         if !attr.is_empty() {

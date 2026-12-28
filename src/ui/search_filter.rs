@@ -36,7 +36,7 @@ impl Default for SearchFilterState {
 
 impl SearchFilterState {
     pub fn new() -> Self {
-        SearchFilterState {
+        Self {
             mode: SearchFilterMode::None,
             search_text: String::new(),
             filter_text: String::new(),

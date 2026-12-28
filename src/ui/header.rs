@@ -40,7 +40,7 @@ impl Header {
             columns.push(Vec::new());
         }
         let pad = if header_margin { 2 } else { 0 };
-        Header {
+        Self {
             columns,
             layout,
             height: 0,

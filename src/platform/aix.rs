@@ -441,14 +441,13 @@ pub fn get_system_info(machine: &mut Machine) {
     // SAFETY: utsname is plain old data; uname fills it in.
     let mut uts: libc::utsname = unsafe { std::mem::zeroed() };
     if unsafe { libc::uname(&mut uts) } >= 0 {
-        let field = |f: &[c_char]| c_str_field(&f.iter().map(|&c| c as u8).collect::<Vec<_>>());
-        machine.hostname = field(&uts.nodename);
+        machine.hostname = c_str_field(&uts.nodename);
         // AIX reports the major version in `version` and the minor in `release`
         machine.kernel_version = format!(
             "{} {}.{}",
-            field(&uts.sysname),
-            field(&uts.version),
-            field(&uts.release)
+            c_str_field(&uts.sysname),
+            c_str_field(&uts.version),
+            c_str_field(&uts.release)
         );
     }
 
@@ -851,7 +850,9 @@ pub fn scan_processes(machine: &mut Machine) {
     let mut max_uid: u32 = 0;
     let mut max_percent_cpu: f32 = 0.0;
 
-    let mut tty_names = TTY_NAMES.lock().unwrap_or_else(|e| e.into_inner());
+    let mut tty_names = TTY_NAMES
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
 
     let Machine {
         processes,

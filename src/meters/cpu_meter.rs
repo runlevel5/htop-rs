@@ -58,7 +58,7 @@ pub struct CpuMeter {
 
 impl CpuMeter {
     pub fn new(cpu: Option<usize>) -> Self {
-        CpuMeter {
+        Self {
             selection: cpu.map(CpuSelection::Cpu).unwrap_or(CpuSelection::Average),
             mode: MeterMode::Bar,
             columns: 1,
@@ -91,14 +91,14 @@ impl CpuMeter {
     }
 
     pub fn average() -> Self {
-        CpuMeter {
+        Self {
             selection: CpuSelection::Average,
             ..Self::new(None)
         }
     }
 
     pub fn all(columns: usize) -> Self {
-        CpuMeter {
+        Self {
             selection: CpuSelection::All,
             columns: columns.max(1),
             ..Self::new(None)
@@ -106,7 +106,7 @@ impl CpuMeter {
     }
 
     pub fn left(columns: usize) -> Self {
-        CpuMeter {
+        Self {
             selection: CpuSelection::Left,
             columns: columns.max(1),
             ..Self::new(None)
@@ -114,7 +114,7 @@ impl CpuMeter {
     }
 
     pub fn right(columns: usize) -> Self {
-        CpuMeter {
+        Self {
             selection: CpuSelection::Right,
             columns: columns.max(1),
             ..Self::new(None)
@@ -162,28 +162,28 @@ impl CpuMeter {
 
         if detailed_cpu_time {
             // Detailed: ":5.1% sy:5.1% ni:5.1% hi:5.1% si:5.1% st:5.1% gu:5.1% wa:5.1%"
-            text.push_str(&format!(":{:5.1}% ", user));
-            text.push_str(&format!("sy:{:5.1}% ", system));
-            text.push_str(&format!("ni:{:5.1}% ", nice));
-            text.push_str(&format!("hi:{:5.1}% ", irq));
-            text.push_str(&format!("si:{:5.1}% ", softirq));
+            text.push_str(&format!(":{user:5.1}% "));
+            text.push_str(&format!("sy:{system:5.1}% "));
+            text.push_str(&format!("ni:{nice:5.1}% "));
+            text.push_str(&format!("hi:{irq:5.1}% "));
+            text.push_str(&format!("si:{softirq:5.1}% "));
             if steal >= 0.0 {
-                text.push_str(&format!("st:{:5.1}% ", steal));
+                text.push_str(&format!("st:{steal:5.1}% "));
             }
             if guest >= 0.0 {
-                text.push_str(&format!("gu:{:5.1}% ", guest));
+                text.push_str(&format!("gu:{guest:5.1}% "));
             }
-            text.push_str(&format!("wa:{:5.1}% ", iowait));
+            text.push_str(&format!("wa:{iowait:5.1}% "));
         } else {
             // Non-detailed: ":5.1% sys:5.1% low:5.1% vir:5.1%"
             let kernel = system + irq + softirq;
             let virt = steal + guest;
 
-            text.push_str(&format!(":{:5.1}% ", user));
-            text.push_str(&format!("sys:{:5.1}% ", kernel));
-            text.push_str(&format!("low:{:5.1}% ", nice));
+            text.push_str(&format!(":{user:5.1}% "));
+            text.push_str(&format!("sys:{kernel:5.1}% "));
+            text.push_str(&format!("low:{nice:5.1}% "));
             if irq >= 0.0 {
-                text.push_str(&format!("vir:{:5.1}% ", virt));
+                text.push_str(&format!("vir:{virt:5.1}% "));
             }
         }
 
@@ -210,7 +210,7 @@ impl CpuMeter {
     ) {
         let mut text = String::new();
         if show_cpu_usage {
-            text.push_str(&format!("{:.1}%", total_percent));
+            text.push_str(&format!("{total_percent:.1}%"));
         }
         if show_cpu_frequency {
             if !text.is_empty() {
@@ -231,7 +231,7 @@ impl CpuMeter {
             x,
             y,
             width,
-            &format!("{:>3}", caption),
+            &format!("{caption:>3}"),
             &segments,
             100.0,
             &text,
@@ -302,7 +302,7 @@ impl CpuMeter {
         let display_id = if count_from_one { cpu_idx + 1 } else { cpu_idx };
         Self::draw_cpu_bar_internal(
             crt,
-            &format!("{}", display_id),
+            &format!("{display_id}"),
             &values,
             total,
             x,
@@ -365,42 +365,42 @@ impl CpuMeter {
             // Detailed: show breakdown like C htop
             // Format: ":5.1% sy:5.1% ni:5.1% hi:5.1% si:5.1% st:5.1% gu:5.1% wa:5.1%"
             segments.push((":".to_string(), caption_attr));
-            segments.push((format!("{:5.1}% ", user), cpu_normal_attr));
+            segments.push((format!("{user:5.1}% "), cpu_normal_attr));
             segments.push(("sy:".to_string(), caption_attr));
-            segments.push((format!("{:5.1}% ", system), cpu_system_attr));
+            segments.push((format!("{system:5.1}% "), cpu_system_attr));
             segments.push(("ni:".to_string(), caption_attr));
-            segments.push((format!("{:5.1}% ", nice), cpu_nice_text_attr));
+            segments.push((format!("{nice:5.1}% "), cpu_nice_text_attr));
             segments.push(("hi:".to_string(), caption_attr));
-            segments.push((format!("{:5.1}% ", irq), cpu_irq_attr));
+            segments.push((format!("{irq:5.1}% "), cpu_irq_attr));
             segments.push(("si:".to_string(), caption_attr));
-            segments.push((format!("{:5.1}% ", softirq), cpu_softirq_attr));
+            segments.push((format!("{softirq:5.1}% "), cpu_softirq_attr));
             // st: only shown if steal is non-negative (i.e., supported)
             if steal >= 0.0 {
                 segments.push(("st:".to_string(), caption_attr));
-                segments.push((format!("{:5.1}% ", steal), cpu_steal_attr));
+                segments.push((format!("{steal:5.1}% "), cpu_steal_attr));
             }
             // gu: only shown if guest is non-negative (i.e., supported)
             if guest >= 0.0 {
                 segments.push(("gu:".to_string(), caption_attr));
-                segments.push((format!("{:5.1}% ", guest), cpu_guest_attr));
+                segments.push((format!("{guest:5.1}% "), cpu_guest_attr));
             }
             segments.push(("wa:".to_string(), caption_attr));
-            segments.push((format!("{:5.1}% ", iowait), cpu_iowait_attr));
+            segments.push((format!("{iowait:5.1}% "), cpu_iowait_attr));
         } else {
             // Non-detailed: simpler display
             let kernel = system + irq + softirq;
             let virt = steal + guest;
 
             segments.push((":".to_string(), caption_attr));
-            segments.push((format!("{:5.1}% ", user), cpu_normal_attr));
+            segments.push((format!("{user:5.1}% "), cpu_normal_attr));
             segments.push(("sys:".to_string(), caption_attr));
-            segments.push((format!("{:5.1}% ", kernel), cpu_system_attr));
+            segments.push((format!("{kernel:5.1}% "), cpu_system_attr));
             segments.push(("low:".to_string(), caption_attr));
-            segments.push((format!("{:5.1}% ", nice), cpu_nice_text_attr));
+            segments.push((format!("{nice:5.1}% "), cpu_nice_text_attr));
             // vir: only shown if IRQ is non-negative (used as proxy for virtualization support)
             if irq >= 0.0 {
                 segments.push(("vir:".to_string(), caption_attr));
-                segments.push((format!("{:5.1}% ", virt), cpu_guest_attr));
+                segments.push((format!("{virt:5.1}% "), cpu_guest_attr));
             }
         }
 
@@ -447,7 +447,7 @@ impl CpuMeter {
     ) {
         // Apply count_cpus_from_one setting
         let display_id = if count_from_one { cpu_idx + 1 } else { cpu_idx };
-        let caption = format!("{:>3}", display_id);
+        let caption = format!("{display_id:>3}");
 
         Self::draw_cpu_text_internal(
             crt,
@@ -589,7 +589,7 @@ impl Meter for CpuMeter {
                                 } else {
                                     n
                                 };
-                                format!("{}", display_id)
+                                format!("{display_id}")
                             }
                             _ => "CPU".to_string(),
                         };
@@ -699,7 +699,7 @@ impl Meter for CpuMeter {
                                 } else {
                                     n
                                 };
-                                format!("{:>3}", display_id)
+                                format!("{display_id:>3}")
                             }
                             _ => "CPU".to_string(),
                         };
@@ -782,7 +782,7 @@ impl Meter for CpuMeter {
                                 } else {
                                     cpu_idx
                                 };
-                                let caption = format!("{:>3}", display_id);
+                                let caption = format!("{display_id:>3}");
 
                                 // Record this CPU's value, then draw its graph
                                 if let Some(gd) = self.graph_data.get_mut(i) {
@@ -876,7 +876,7 @@ impl Meter for CpuMeter {
                                 } else {
                                     cpu_idx
                                 };
-                                let caption = format!("{:>3}", display_id);
+                                let caption = format!("{display_id:>3}");
 
                                 // Format text like Text mode (matching C htop CPUMeter_display)
                                 let text = Self::format_cpu_display_text(
@@ -906,7 +906,7 @@ impl Meter for CpuMeter {
                                 } else {
                                     n
                                 };
-                                format!("{:>3}", display_id)
+                                format!("{display_id:>3}")
                             }
                             _ => "CPU".to_string(),
                         };
@@ -997,7 +997,7 @@ impl Meter for CpuMeter {
                                 } else {
                                     cpu_idx
                                 };
-                                let caption = format!("{:>3}", display_id);
+                                let caption = format!("{display_id:>3}");
 
                                 // Record this CPU's values, then draw its graph
                                 if let Some(sgd) = self.stacked_graph_data.get_mut(i) {
@@ -1053,7 +1053,7 @@ impl Meter for CpuMeter {
                                     width,
                                     DEFAULT_GRAPH_HEIGHT,
                                     &self.stacked_graph_data[0],
-                                    &format!("{:>3}", display_id),
+                                    &format!("{display_id:>3}"),
                                     &segment_colors,
                                 );
                             }

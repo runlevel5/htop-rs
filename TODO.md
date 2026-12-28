@@ -163,9 +163,6 @@ own; they make the code safer or easier to read.
 - Ten meter drawing functions carry `allow(too_many_arguments)`. Most take
   `crt, x, y, width, height` plus their data; an area struct would cut them
   down.
-- Pedantic clippy flags hundreds of mechanical cleanups (`Self` repetitions,
-  inlinable format arguments, long literals without separators, redundant
-  closures); one `cargo clippy --fix` pass with those lints enabled is cheap.
 
 ## Verifying Changes
 

@@ -414,7 +414,7 @@ fn read_names(proc: &procfs::process::Process) -> NameSample {
         .filter(|c| !c.is_empty())
         .map(|cmdline| {
             // basename_end is the length of the first argument
-            let basename_end = cmdline.first().map(|s| s.len()).unwrap_or(0);
+            let basename_end = cmdline.first().map(String::len).unwrap_or(0);
             (cmdline.join(" "), basename_end)
         });
     // Linux marks deleted executables with a " (deleted)" suffix in /proc/PID/exe
@@ -954,7 +954,7 @@ fn scan_cpu_frequency_from_sysfs(machine: &mut Machine) -> i32 {
             continue;
         }
 
-        let path = format!("/sys/devices/system/cpu/cpu{}/cpufreq/scaling_cur_freq", i);
+        let path = format!("/sys/devices/system/cpu/cpu{i}/cpufreq/scaling_cur_freq");
 
         let start = if i == 0 { Some(Instant::now()) } else { None };
 
@@ -1380,7 +1380,7 @@ pub fn filter_container(cgroup: &str) -> Option<String> {
         let id = &cgroup[id_start + 8..];
         // Truncate to first 12 chars like docker does
         let short_id = if id.len() > 12 { &id[..12] } else { id };
-        return Some(format!("docker:{}", short_id));
+        return Some(format!("docker:{short_id}"));
     }
 
     // Docker with systemd cgroup driver
@@ -1392,7 +1392,7 @@ pub fn filter_container(cgroup: &str) -> Option<String> {
         if let Some(end) = rest.find('.') {
             let id = &rest[..end];
             let short_id = if id.len() > 12 { &id[..12] } else { id };
-            return Some(format!("docker:{}", short_id));
+            return Some(format!("docker:{short_id}"));
         }
     }
 
@@ -1402,7 +1402,7 @@ pub fn filter_container(cgroup: &str) -> Option<String> {
     {
         let id = &cgroup[start + 8..];
         let short_id = if id.len() > 12 { &id[..12] } else { id };
-        return Some(format!("podman:{}", short_id));
+        return Some(format!("podman:{short_id}"));
     }
 
     // LXC container detection
@@ -1412,7 +1412,7 @@ pub fn filter_container(cgroup: &str) -> Option<String> {
     {
         let name = &cgroup[start + 5..];
         let name = name.split('/').next().unwrap_or(name);
-        return Some(format!("lxc:{}", name));
+        return Some(format!("lxc:{name}"));
     }
 
     if cgroup.contains("/lxc.payload.")
@@ -1420,7 +1420,7 @@ pub fn filter_container(cgroup: &str) -> Option<String> {
     {
         let name = &cgroup[start + 13..];
         let name = name.split('/').next().unwrap_or(name);
-        return Some(format!("lxc:{}", name));
+        return Some(format!("lxc:{name}"));
     }
 
     // systemd-nspawn container detection
@@ -1459,7 +1459,7 @@ mod tests {
         // mapping executable); data.bin is not executable; anonymous maps
         // don't count
         let info = parse(maps, true);
-        assert_eq!(info.lib_size_kb, (0x52000 + 0x200000) / 1024);
+        assert_eq!(info.lib_size_kb, (0x0005_2000 + 0x0020_0000) / 1024);
         assert!(!info.uses_deleted_lib);
     }
 

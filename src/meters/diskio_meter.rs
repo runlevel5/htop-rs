@@ -47,7 +47,7 @@ impl Default for DiskIOMeter {
 
 impl DiskIOMeter {
     pub fn new() -> Self {
-        DiskIOMeter {
+        Self {
             mode: MeterMode::Text, // Default to text mode like C htop
             status: RateStatus::Init,
             read_rate: 0.0,

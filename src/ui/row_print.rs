@@ -55,7 +55,7 @@ pub fn print_kbytes(str: &mut RichString, number: u64, coloring: bool, crt: &Crt
 
     // < 1000K: plain number
     if number < 1000 {
-        str.append(&format!("{:>5} ", number), color);
+        str.append(&format!("{number:>5} "), color);
         return;
     }
 
@@ -63,8 +63,8 @@ pub fn print_kbytes(str: &mut RichString, number: u64, coloring: bool, crt: &Crt
     if number < 100_000 {
         let high = number / 1000;
         let low = number % 1000;
-        str.append(&format!("{:>2}", high), next_unit_color);
-        str.append(&format!("{:03} ", low), color);
+        str.append(&format!("{high:>2}"), next_unit_color);
+        str.append(&format!("{low:03} "), color);
         return;
     }
 
@@ -108,17 +108,17 @@ pub fn print_kbytes(str: &mut RichString, number: u64, coloring: bool, crt: &Crt
 
     if value < 10 {
         // "9.76G" format: 1 digit + decimal point + 2 digits + unit
-        str.append(&format!("{}", value), current_color);
-        str.append(&format!(".{:02}", frac), prev_unit_color);
-        str.append(&format!("{} ", unit), current_color);
+        str.append(&format!("{value}"), current_color);
+        str.append(&format!(".{frac:02}"), prev_unit_color);
+        str.append(&format!("{unit} "), current_color);
     } else if value < 100 {
         // "97.6M" format: 2 digits + decimal point + 1 digit + unit
-        str.append(&format!("{:>2}", value), current_color);
+        str.append(&format!("{value:>2}"), current_color);
         str.append(&format!(".{}", frac / 10), prev_unit_color);
-        str.append(&format!("{} ", unit), current_color);
+        str.append(&format!("{unit} "), current_color);
     } else if value < 1000 {
         // "100M" format: 3-4 digits + unit
-        str.append(&format!("{:>4}{} ", value, unit), current_color);
+        str.append(&format!("{value:>4}{unit} "), current_color);
     } else {
         // "1000M" format: 1 digit (thousands) + 3 digits + unit
         str.append(&format!("{}", value / 1000), current_next_color);
@@ -171,7 +171,7 @@ pub fn print_time(str: &mut RichString, total_hundredths: u64, coloring: bool, c
     if total_minutes < 60 {
         let hundredths = (total_hundredths % 100) as u32;
         str.append(
-            &format!("{:>2}:{:02}.{:02} ", total_minutes, seconds, hundredths),
+            &format!("{total_minutes:>2}:{seconds:02}.{hundredths:02} "),
             base_color,
         );
         return;
@@ -179,8 +179,8 @@ pub fn print_time(str: &mut RichString, total_hundredths: u64, coloring: bool, c
 
     // < 24 hours: "NNhMM:SS "
     if total_hours < 24 {
-        str.append(&format!("{:>2}h", total_hours), hour_color);
-        str.append(&format!("{:02}:{:02} ", minutes, seconds), base_color);
+        str.append(&format!("{total_hours:>2}h"), hour_color);
+        str.append(&format!("{minutes:02}:{seconds:02} "), base_color);
         return;
     }
 
@@ -189,16 +189,16 @@ pub fn print_time(str: &mut RichString, total_hundredths: u64, coloring: bool, c
 
     // < 10 days: "NdHHhMMm "
     if total_days < 10 {
-        str.append(&format!("{}d", total_days), day_color);
-        str.append(&format!("{:02}h", hours), hour_color);
-        str.append(&format!("{:02}m ", minutes), base_color);
+        str.append(&format!("{total_days}d"), day_color);
+        str.append(&format!("{hours:02}h"), hour_color);
+        str.append(&format!("{minutes:02}m "), base_color);
         return;
     }
 
     // < 365 days: "NNNNdHHh "
     if total_days < 365 {
-        str.append(&format!("{:>4}d", total_days), day_color);
-        str.append(&format!("{:02}h ", hours), hour_color);
+        str.append(&format!("{total_days:>4}d"), day_color);
+        str.append(&format!("{hours:02}h "), hour_color);
         return;
     }
 
@@ -207,10 +207,10 @@ pub fn print_time(str: &mut RichString, total_hundredths: u64, coloring: bool, c
     let days = (total_days % 365) as u32;
 
     if years < 1000 {
-        str.append(&format!("{:>3}y", years), year_color);
-        str.append(&format!("{:03}d ", days), day_color);
+        str.append(&format!("{years:>3}y"), year_color);
+        str.append(&format!("{days:03}d "), day_color);
     } else if years < 10_000_000 {
-        str.append(&format!("{:>7}y ", years), year_color);
+        str.append(&format!("{years:>7}y "), year_color);
     } else {
         str.append("eternity ", year_color);
     }
@@ -250,10 +250,7 @@ pub fn print_percentage(str: &mut RichString, val: f32, width: usize, crt: &Crt)
         1
     };
 
-    str.append(
-        &format!("{:>width$.prec$} ", val, width = width, prec = precision),
-        attr,
-    );
+    str.append(&format!("{val:>width$.precision$} "), attr);
     attr
 }
 
@@ -273,12 +270,12 @@ pub fn print_left_aligned(str: &mut RichString, attr: attr_t, content: &str, wid
 
 /// Format a right-aligned integer field
 pub fn print_right_aligned_int(str: &mut RichString, attr: attr_t, value: i64, width: usize) {
-    str.append(&format!("{:>width$} ", value, width = width), attr);
+    str.append(&format!("{value:>width$} "), attr);
 }
 
 /// Format a right-aligned unsigned integer field
 pub fn print_right_aligned_uint(str: &mut RichString, attr: attr_t, value: u64, width: usize) {
-    str.append(&format!("{:>width$} ", value, width = width), attr);
+    str.append(&format!("{value:>width$} "), attr);
 }
 
 /// Unit sizes for rate formatting (1024-based)
@@ -312,10 +309,10 @@ pub fn print_rate(str: &mut RichString, rate: f64, coloring: bool, crt: &Crt) {
     // Choose color based on magnitude (when coloring is enabled)
     let (formatted, color) = if rate < 0.005 {
         // Very small rate - shadow
-        (format!("{:>7.2} B/s ", rate), shadow_color)
+        (format!("{rate:>7.2} B/s "), shadow_color)
     } else if rate < ONE_K {
         // Bytes per second
-        (format!("{:>7.2} B/s ", rate), process_color)
+        (format!("{rate:>7.2} B/s "), process_color)
     } else if rate < ONE_M {
         // Kilobytes per second
         (format!("{:>7.2} K/s ", rate / ONE_K), process_color)
@@ -393,12 +390,12 @@ pub fn print_count(str: &mut RichString, number: u64, coloring: bool, crt: &Crt)
         return;
     }
 
-    let buffer = format!("{:>11} ", number);
+    let buffer = format!("{number:>11} ");
 
     if number >= 100_000 * ONE_DECIMAL_T {
         // Very large: all LARGE_NUMBER
         let scaled = number / ONE_DECIMAL_G;
-        let formatted = format!("{:>11} ", scaled);
+        let formatted = format!("{scaled:>11} ");
         str.append(
             &formatted,
             if coloring {
@@ -410,7 +407,7 @@ pub fn print_count(str: &mut RichString, number: u64, coloring: bool, crt: &Crt)
     } else if number >= 100 * ONE_DECIMAL_T {
         // Large: first 8 chars LARGE_NUMBER, last 4 MEGABYTES
         let scaled = number / ONE_DECIMAL_M;
-        let formatted = format!("{:>11} ", scaled);
+        let formatted = format!("{scaled:>11} ");
         str.append(
             &formatted[..8],
             if coloring {
@@ -430,7 +427,7 @@ pub fn print_count(str: &mut RichString, number: u64, coloring: bool, crt: &Crt)
     } else if number >= 10 * ONE_DECIMAL_G {
         // Medium-large: 5 chars LARGE_NUMBER, 3 MEGABYTES, 4 PROCESS
         let scaled = number / ONE_DECIMAL_K;
-        let formatted = format!("{:>11} ", scaled);
+        let formatted = format!("{scaled:>11} ");
         str.append(
             &formatted[..5],
             if coloring {

@@ -40,76 +40,74 @@ impl HeaderLayout {
     /// Get the number of columns for this layout
     pub fn num_columns(self) -> usize {
         match self {
-            HeaderLayout::OneColumn100 => 1,
-            HeaderLayout::TwoColumns5050
-            | HeaderLayout::TwoColumns3367
-            | HeaderLayout::TwoColumns6733 => 2,
-            HeaderLayout::ThreeColumns333433
-            | HeaderLayout::ThreeColumns252550
-            | HeaderLayout::ThreeColumns255025
-            | HeaderLayout::ThreeColumns502525
-            | HeaderLayout::ThreeColumns403030
-            | HeaderLayout::ThreeColumns304030
-            | HeaderLayout::ThreeColumns303040
-            | HeaderLayout::ThreeColumns402040 => 3,
-            HeaderLayout::FourColumns25252525 => 4,
+            Self::OneColumn100 => 1,
+            Self::TwoColumns5050 | Self::TwoColumns3367 | Self::TwoColumns6733 => 2,
+            Self::ThreeColumns333433
+            | Self::ThreeColumns252550
+            | Self::ThreeColumns255025
+            | Self::ThreeColumns502525
+            | Self::ThreeColumns403030
+            | Self::ThreeColumns304030
+            | Self::ThreeColumns303040
+            | Self::ThreeColumns402040 => 3,
+            Self::FourColumns25252525 => 4,
         }
     }
 
     /// Get column width percentages
     pub fn column_widths(self) -> Vec<f64> {
         match self {
-            HeaderLayout::OneColumn100 => vec![1.0],
-            HeaderLayout::TwoColumns5050 => vec![0.50, 0.50],
-            HeaderLayout::TwoColumns3367 => vec![0.33, 0.67],
-            HeaderLayout::TwoColumns6733 => vec![0.67, 0.33],
-            HeaderLayout::ThreeColumns333433 => vec![0.33, 0.34, 0.33],
-            HeaderLayout::ThreeColumns252550 => vec![0.25, 0.25, 0.50],
-            HeaderLayout::ThreeColumns255025 => vec![0.25, 0.50, 0.25],
-            HeaderLayout::ThreeColumns502525 => vec![0.50, 0.25, 0.25],
-            HeaderLayout::ThreeColumns403030 => vec![0.40, 0.30, 0.30],
-            HeaderLayout::ThreeColumns304030 => vec![0.30, 0.40, 0.30],
-            HeaderLayout::ThreeColumns303040 => vec![0.30, 0.30, 0.40],
-            HeaderLayout::ThreeColumns402040 => vec![0.40, 0.20, 0.40],
-            HeaderLayout::FourColumns25252525 => vec![0.25, 0.25, 0.25, 0.25],
+            Self::OneColumn100 => vec![1.0],
+            Self::TwoColumns5050 => vec![0.50, 0.50],
+            Self::TwoColumns3367 => vec![0.33, 0.67],
+            Self::TwoColumns6733 => vec![0.67, 0.33],
+            Self::ThreeColumns333433 => vec![0.33, 0.34, 0.33],
+            Self::ThreeColumns252550 => vec![0.25, 0.25, 0.50],
+            Self::ThreeColumns255025 => vec![0.25, 0.50, 0.25],
+            Self::ThreeColumns502525 => vec![0.50, 0.25, 0.25],
+            Self::ThreeColumns403030 => vec![0.40, 0.30, 0.30],
+            Self::ThreeColumns304030 => vec![0.30, 0.40, 0.30],
+            Self::ThreeColumns303040 => vec![0.30, 0.30, 0.40],
+            Self::ThreeColumns402040 => vec![0.40, 0.20, 0.40],
+            Self::FourColumns25252525 => vec![0.25, 0.25, 0.25, 0.25],
         }
     }
 
     /// Get description for display in Setup screen
     pub fn description(self) -> &'static str {
         match self {
-            HeaderLayout::OneColumn100 => "1 column  - full width",
-            HeaderLayout::TwoColumns5050 => "2 columns - 50/50 (default)",
-            HeaderLayout::TwoColumns3367 => "2 columns - 33/67",
-            HeaderLayout::TwoColumns6733 => "2 columns - 67/33",
-            HeaderLayout::ThreeColumns333433 => "3 columns - 33/34/33",
-            HeaderLayout::ThreeColumns252550 => "3 columns - 25/25/50",
-            HeaderLayout::ThreeColumns255025 => "3 columns - 25/50/25",
-            HeaderLayout::ThreeColumns502525 => "3 columns - 50/25/25",
-            HeaderLayout::ThreeColumns403030 => "3 columns - 40/30/30",
-            HeaderLayout::ThreeColumns304030 => "3 columns - 30/40/30",
-            HeaderLayout::ThreeColumns303040 => "3 columns - 30/30/40",
-            HeaderLayout::ThreeColumns402040 => "3 columns - 40/20/40",
-            HeaderLayout::FourColumns25252525 => "4 columns - 25/25/25/25",
+            Self::OneColumn100 => "1 column  - full width",
+            Self::TwoColumns5050 => "2 columns - 50/50 (default)",
+            Self::TwoColumns3367 => "2 columns - 33/67",
+            Self::TwoColumns6733 => "2 columns - 67/33",
+            Self::ThreeColumns333433 => "3 columns - 33/34/33",
+            Self::ThreeColumns252550 => "3 columns - 25/25/50",
+            Self::ThreeColumns255025 => "3 columns - 25/50/25",
+            Self::ThreeColumns502525 => "3 columns - 50/25/25",
+            Self::ThreeColumns403030 => "3 columns - 40/30/30",
+            Self::ThreeColumns304030 => "3 columns - 30/40/30",
+            Self::ThreeColumns303040 => "3 columns - 30/30/40",
+            Self::ThreeColumns402040 => "3 columns - 40/20/40",
+            Self::FourColumns25252525 => "4 columns - 25/25/25/25",
         }
     }
 
     /// Get all header layouts
-    pub fn all() -> &'static [HeaderLayout] {
+    pub fn all() -> &'static [Self] {
         &[
-            HeaderLayout::OneColumn100,
-            HeaderLayout::TwoColumns5050,
-            HeaderLayout::TwoColumns3367,
-            HeaderLayout::TwoColumns6733,
-            HeaderLayout::ThreeColumns333433,
-            HeaderLayout::ThreeColumns252550,
-            HeaderLayout::ThreeColumns255025,
-            HeaderLayout::ThreeColumns502525,
-            HeaderLayout::ThreeColumns403030,
-            HeaderLayout::ThreeColumns304030,
-            HeaderLayout::ThreeColumns303040,
-            HeaderLayout::ThreeColumns402040,
-            HeaderLayout::FourColumns25252525,
+            Self::OneColumn100,
+            Self::TwoColumns5050,
+            Self::TwoColumns3367,
+            Self::TwoColumns6733,
+            Self::ThreeColumns333433,
+            Self::ThreeColumns252550,
+            Self::ThreeColumns255025,
+            Self::ThreeColumns502525,
+            Self::ThreeColumns403030,
+            Self::ThreeColumns304030,
+            Self::ThreeColumns303040,
+            Self::ThreeColumns402040,
+            Self::FourColumns25252525,
         ]
     }
 
@@ -126,38 +124,38 @@ impl HeaderLayout {
     /// Get name for settings file
     pub fn name(self) -> &'static str {
         match self {
-            HeaderLayout::OneColumn100 => "one_100",
-            HeaderLayout::TwoColumns5050 => "two_50_50",
-            HeaderLayout::TwoColumns3367 => "two_33_67",
-            HeaderLayout::TwoColumns6733 => "two_67_33",
-            HeaderLayout::ThreeColumns333433 => "three_33_34_33",
-            HeaderLayout::ThreeColumns252550 => "three_25_25_50",
-            HeaderLayout::ThreeColumns255025 => "three_25_50_25",
-            HeaderLayout::ThreeColumns502525 => "three_50_25_25",
-            HeaderLayout::ThreeColumns403030 => "three_40_30_30",
-            HeaderLayout::ThreeColumns304030 => "three_30_40_30",
-            HeaderLayout::ThreeColumns303040 => "three_30_30_40",
-            HeaderLayout::ThreeColumns402040 => "three_40_20_40",
-            HeaderLayout::FourColumns25252525 => "four_25_25_25_25",
+            Self::OneColumn100 => "one_100",
+            Self::TwoColumns5050 => "two_50_50",
+            Self::TwoColumns3367 => "two_33_67",
+            Self::TwoColumns6733 => "two_67_33",
+            Self::ThreeColumns333433 => "three_33_34_33",
+            Self::ThreeColumns252550 => "three_25_25_50",
+            Self::ThreeColumns255025 => "three_25_50_25",
+            Self::ThreeColumns502525 => "three_50_25_25",
+            Self::ThreeColumns403030 => "three_40_30_30",
+            Self::ThreeColumns304030 => "three_30_40_30",
+            Self::ThreeColumns303040 => "three_30_30_40",
+            Self::ThreeColumns402040 => "three_40_20_40",
+            Self::FourColumns25252525 => "four_25_25_25_25",
         }
     }
 
     /// Parse from name
     pub fn from_name(name: &str) -> Option<Self> {
         match name {
-            "one_100" => Some(HeaderLayout::OneColumn100),
-            "two_50_50" => Some(HeaderLayout::TwoColumns5050),
-            "two_33_67" => Some(HeaderLayout::TwoColumns3367),
-            "two_67_33" => Some(HeaderLayout::TwoColumns6733),
-            "three_33_34_33" => Some(HeaderLayout::ThreeColumns333433),
-            "three_25_25_50" => Some(HeaderLayout::ThreeColumns252550),
-            "three_25_50_25" => Some(HeaderLayout::ThreeColumns255025),
-            "three_50_25_25" => Some(HeaderLayout::ThreeColumns502525),
-            "three_40_30_30" => Some(HeaderLayout::ThreeColumns403030),
-            "three_30_40_30" => Some(HeaderLayout::ThreeColumns304030),
-            "three_30_30_40" => Some(HeaderLayout::ThreeColumns303040),
-            "three_40_20_40" => Some(HeaderLayout::ThreeColumns402040),
-            "four_25_25_25_25" => Some(HeaderLayout::FourColumns25252525),
+            "one_100" => Some(Self::OneColumn100),
+            "two_50_50" => Some(Self::TwoColumns5050),
+            "two_33_67" => Some(Self::TwoColumns3367),
+            "two_67_33" => Some(Self::TwoColumns6733),
+            "three_33_34_33" => Some(Self::ThreeColumns333433),
+            "three_25_25_50" => Some(Self::ThreeColumns252550),
+            "three_25_50_25" => Some(Self::ThreeColumns255025),
+            "three_50_25_25" => Some(Self::ThreeColumns502525),
+            "three_40_30_30" => Some(Self::ThreeColumns403030),
+            "three_30_40_30" => Some(Self::ThreeColumns304030),
+            "three_30_30_40" => Some(Self::ThreeColumns303040),
+            "three_40_20_40" => Some(Self::ThreeColumns402040),
+            "four_25_25_25_25" => Some(Self::FourColumns25252525),
             _ => None,
         }
     }
@@ -180,15 +178,15 @@ pub enum ColorScheme {
 impl ColorScheme {
     pub fn from_i32(value: i32) -> Self {
         match value {
-            0 => ColorScheme::Default,
-            1 => ColorScheme::Monochrome,
-            2 => ColorScheme::BlackOnWhite,
-            3 => ColorScheme::LightTerminal,
-            4 => ColorScheme::Midnight,
-            5 => ColorScheme::BlackNight,
-            6 => ColorScheme::BrokenGray,
-            7 => ColorScheme::Nord,
-            _ => ColorScheme::Default,
+            0 => Self::Default,
+            1 => Self::Monochrome,
+            2 => Self::BlackOnWhite,
+            3 => Self::LightTerminal,
+            4 => Self::Midnight,
+            5 => Self::BlackNight,
+            6 => Self::BrokenGray,
+            7 => Self::Nord,
+            _ => Self::Default,
         }
     }
 }
@@ -207,22 +205,22 @@ pub enum MeterMode {
 impl MeterMode {
     pub fn from_i32(value: i32) -> Self {
         match value {
-            1 => MeterMode::Bar,
-            2 => MeterMode::Text,
-            3 => MeterMode::Graph,
-            4 => MeterMode::Led,
-            5 => MeterMode::StackedGraph,
-            _ => MeterMode::Bar,
+            1 => Self::Bar,
+            2 => Self::Text,
+            3 => Self::Graph,
+            4 => Self::Led,
+            5 => Self::StackedGraph,
+            _ => Self::Bar,
         }
     }
 
     pub fn to_i32(self) -> i32 {
         match self {
-            MeterMode::Bar => 1,
-            MeterMode::Text => 2,
-            MeterMode::Graph => 3,
-            MeterMode::Led => 4,
-            MeterMode::StackedGraph => 5,
+            Self::Bar => 1,
+            Self::Text => 2,
+            Self::Graph => 3,
+            Self::Led => 4,
+            Self::StackedGraph => 5,
         }
     }
 }
@@ -251,7 +249,7 @@ fn parse_meter_name(name: &str) -> (String, u32) {
 /// Format meter name with optional parameter for config file
 fn format_meter_name(name: &str, param: u32) -> String {
     if param > 0 {
-        format!("{}({})", name, param)
+        format!("{name}({param})")
     } else {
         name.to_string()
     }
@@ -318,7 +316,7 @@ impl ScreenSettings {
             ProcessField::Time,
             ProcessField::Command,
         ];
-        ScreenSettings {
+        Self {
             heading: "Main".to_string(),
             fields,
             sort_key: ProcessField::PercentCpu,
@@ -334,7 +332,7 @@ impl ScreenSettings {
     /// Create the "I/O" screen (like C htop)
     #[cfg(target_os = "linux")]
     pub fn io_screen() -> Self {
-        ScreenSettings {
+        Self {
             heading: "I/O".to_string(),
             fields: vec![
                 ProcessField::Pid,
@@ -454,7 +452,7 @@ pub struct Settings {
 
 impl Default for Settings {
     fn default() -> Self {
-        Settings::new()
+        Self::new()
     }
 }
 
@@ -507,7 +505,7 @@ impl Settings {
             None => (None, false),
         };
 
-        Settings {
+        Self {
             filename,
             changed: false,
             readonly,
@@ -657,7 +655,7 @@ impl Settings {
                 if let Some(idx_str) = key.strip_prefix("column_meters_") {
                     if let Ok(idx) = idx_str.parse::<usize>() {
                         let meters: Vec<String> =
-                            value.split_whitespace().map(|s| s.to_string()).collect();
+                            value.split_whitespace().map(ToString::to_string).collect();
                         column_meters.insert(idx, meters);
                     }
                     continue;
@@ -676,11 +674,13 @@ impl Settings {
 
                 // Legacy meter format
                 if key == "left_meters" {
-                    legacy_left_meters = value.split_whitespace().map(|s| s.to_string()).collect();
+                    legacy_left_meters =
+                        value.split_whitespace().map(ToString::to_string).collect();
                     continue;
                 }
                 if key == "right_meters" {
-                    legacy_right_meters = value.split_whitespace().map(|s| s.to_string()).collect();
+                    legacy_right_meters =
+                        value.split_whitespace().map(ToString::to_string).collect();
                     continue;
                 }
                 if key == "left_meter_modes" {
@@ -1129,8 +1129,7 @@ impl Settings {
         writeln!(file, "htop_version=3.3.0")?;
         writeln!(
             file,
-            "config_reader_min_version={}",
-            CONFIG_READER_MIN_VERSION
+            "config_reader_min_version={CONFIG_READER_MIN_VERSION}"
         )?;
 
         // Boolean settings (in C htop order)
@@ -1594,7 +1593,7 @@ mod tests {
         ] {
             let i = mode.to_i32();
             let recovered = MeterMode::from_i32(i);
-            assert_eq!(recovered, mode, "Roundtrip failed for {:?}", mode);
+            assert_eq!(recovered, mode, "Roundtrip failed for {mode:?}");
         }
     }
 
@@ -1752,13 +1751,11 @@ mod tests {
             let (parsed_name, parsed_param) = parse_meter_name(&formatted);
             assert_eq!(
                 parsed_name, name,
-                "Name roundtrip failed for ({}, {})",
-                name, param
+                "Name roundtrip failed for ({name}, {param})"
             );
             assert_eq!(
                 parsed_param, param,
-                "Param roundtrip failed for ({}, {})",
-                name, param
+                "Param roundtrip failed for ({name}, {param})"
             );
         }
     }
@@ -1810,8 +1807,7 @@ mod tests {
         for field in required_fields {
             assert!(
                 screen.fields.contains(&field),
-                "Main screen should contain {:?}",
-                field
+                "Main screen should contain {field:?}"
             );
         }
     }

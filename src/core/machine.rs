@@ -64,7 +64,7 @@ pub struct CpuData {
 
 impl CpuData {
     pub fn new() -> Self {
-        CpuData {
+        Self {
             online: true,
             ..Default::default()
         }
@@ -131,7 +131,7 @@ pub struct UsersTable {
 
 impl UsersTable {
     pub fn new() -> Self {
-        UsersTable {
+        Self {
             users: HashMap::new(),
         }
     }
@@ -280,7 +280,7 @@ impl Machine {
     pub fn new(filter_user_id: Option<u32>) -> Self {
         let htop_user_id = unsafe { libc::geteuid() };
 
-        Machine {
+        Self {
             realtime: SystemTime::now(),
             realtime_ms: 0,
             monotonic_ms: 0,
@@ -510,7 +510,7 @@ impl Machine {
     /// Format memory value with human-readable units
     pub fn format_memory(kb: Memory) -> String {
         if kb < 1024 {
-            format!("{}K", kb)
+            format!("{kb}K")
         } else if kb < 1024 * 1024 {
             format!("{:.1}M", kb as f64 / 1024.0)
         } else if kb < 1024 * 1024 * 1024 {
@@ -523,7 +523,7 @@ impl Machine {
 
 impl Default for Machine {
     fn default() -> Self {
-        Machine::new(None)
+        Self::new(None)
     }
 }
 

@@ -64,12 +64,12 @@ pub fn show_process_env(crt: &mut Crt, pid: i32, command: &str) {
         #[cfg(target_os = "linux")]
         {
             use std::fs;
-            fs::read_to_string(format!("/proc/{}/environ", pid))
+            fs::read_to_string(format!("/proc/{pid}/environ"))
                 .map(|s| {
                     let mut vars: Vec<String> = s
                         .split('\0')
                         .filter(|s| !s.is_empty())
-                        .map(|s| s.to_string())
+                        .map(ToString::to_string)
                         .collect();
                     vars.sort();
                     vars
@@ -85,7 +85,7 @@ pub fn show_process_env(crt: &mut Crt, pid: i32, command: &str) {
     let mut lines = read_env();
 
     let config = InfoScreenConfig {
-        title: format!("Environment of process {} - {}", pid, command),
+        title: format!("Environment of process {pid} - {command}"),
         header: None,
         use_redraw_optimization: false,
     };
@@ -112,7 +112,7 @@ pub fn show_file_locks(crt: &mut Crt, pid: i32, command: &str) {
     let header_str = "   FD TYPE       EXCLUSION  READ/WRITE DEVICE       NODE               START                 END  FILENAME";
 
     let config = InfoScreenConfig {
-        title: format!("Snapshot of file locks of process {} - {}", pid, command),
+        title: format!("Snapshot of file locks of process {pid} - {command}"),
         header: Some(header_str),
         use_redraw_optimization: false,
     };
@@ -127,8 +127,8 @@ fn get_process_locks(pid: i32) -> Result<Vec<String>, String> {
     {
         use std::fs;
 
-        let fdinfo_path = format!("/proc/{}/fdinfo", pid);
-        let fd_path = format!("/proc/{}/fd", pid);
+        let fdinfo_path = format!("/proc/{pid}/fdinfo");
+        let fd_path = format!("/proc/{pid}/fd");
 
         let entries = match fs::read_dir(&fdinfo_path) {
             Ok(e) => e,
@@ -153,7 +153,7 @@ fn get_process_locks(pid: i32) -> Result<Vec<String>, String> {
             };
 
             // Read fdinfo file
-            let fdinfo_file = format!("{}/{}", fdinfo_path, name_str);
+            let fdinfo_file = format!("{fdinfo_path}/{name_str}");
             let content = match fs::read_to_string(&fdinfo_file) {
                 Ok(c) => c,
                 Err(_) => continue,
@@ -189,7 +189,7 @@ fn get_process_locks(pid: i32) -> Result<Vec<String>, String> {
                     let minor: u64 = dev_parts[1].parse().unwrap_or(0);
                     let inode: u64 = dev_parts[2].parse().unwrap_or(0);
                     let dev = (major << 8) | minor;
-                    (format!("{:#6x}", dev), inode.to_string())
+                    (format!("{dev:#6x}"), inode.to_string())
                 } else {
                     ("     0".to_string(), "0".to_string())
                 };
@@ -202,15 +202,14 @@ fn get_process_locks(pid: i32) -> Result<Vec<String>, String> {
                 };
 
                 // Get filename from /proc/pid/fd/N
-                let fd_link = format!("{}/{}", fd_path, fd);
+                let fd_link = format!("{fd_path}/{fd}");
                 let filename = fs::read_link(&fd_link)
                     .map(|p| p.to_string_lossy().to_string())
                     .unwrap_or_else(|_| "<N/A>".to_string());
 
                 // Format entry matching C htop format
                 let entry = format!(
-                    "{:5} {:<10} {:<10} {:<10} {:>6} {:>10} {:>19} {:>19}  {}",
-                    fd, locktype, exclusive, readwrite, dev, inode, start, end_display, filename
+                    "{fd:5} {locktype:<10} {exclusive:<10} {readwrite:<10} {dev:>6} {inode:>10} {start:>19} {end_display:>19}  {filename}"
                 );
                 locks.push(entry);
             }
@@ -322,7 +321,7 @@ pub fn show_lsof(crt: &mut Crt, pid: i32, command: &str) {
 
             // Draw title
             let title_attr = crt.color(ColorElement::MeterText);
-            let title = format!("Snapshot of files open in process {} - {}", pid, command);
+            let title = format!("Snapshot of files open in process {pid} - {command}");
             let title_display: String = title.chars().take(screen_width as usize).collect();
             crt.mv(0, 0);
             crt.attrset(title_attr);
@@ -744,8 +743,7 @@ pub fn show_strace(crt: &mut Crt, pid: i32, command: &str) {
             #[cfg(target_os = "linux")]
             {
                 error_message = Some(format!(
-                    "Could not execute 'strace': {}. Please make sure it is available in your $PATH.",
-                    e
+                    "Could not execute 'strace': {e}. Please make sure it is available in your $PATH."
                 ));
             }
             #[cfg(any(
@@ -933,7 +931,7 @@ pub fn show_strace(crt: &mut Crt, pid: i32, command: &str) {
         // Draw title (like C htop InfoScreen_drawTitled)
         let title_attr = crt.color(ColorElement::MeterText);
         let default_color_attr = crt.color(ColorElement::DefaultColor);
-        let title = format!("Trace of process {} - {}", pid, command);
+        let title = format!("Trace of process {pid} - {command}");
         let title_display: String = title.chars().take(crt.width() as usize).collect();
         let screen_width = crt.width();
 
@@ -1352,7 +1350,7 @@ pub fn show_command_screen(crt: &mut Crt, pid: i32, command: &str) {
         // Draw title (like C htop InfoScreen_drawTitled)
         let title_attr = crt.color(ColorElement::MeterText);
         let default_color_attr = crt.color(ColorElement::DefaultColor);
-        let title = format!("Command of process {} - {}", pid, command);
+        let title = format!("Command of process {pid} - {command}");
         let title_display: String = title.chars().take(crt.width() as usize).collect();
         let screen_width = crt.width();
 

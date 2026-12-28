@@ -88,7 +88,7 @@ impl Default for GraphData {
 
 impl GraphData {
     pub fn new() -> Self {
-        GraphData {
+        Self {
             last_update: None,
             values: Vec::new(),
         }
@@ -144,10 +144,7 @@ impl GraphData {
     /// Get the maximum value in the graph data (for self-scaling)
     /// Returns at least 1.0 to avoid division by zero
     pub fn max_value(&self) -> f64 {
-        self.values
-            .iter()
-            .copied()
-            .fold(1.0_f64, |acc, v| acc.max(v))
+        self.values.iter().copied().fold(1.0_f64, f64::max)
     }
 
     /// Ensure the buffer has at least the given capacity
@@ -191,7 +188,7 @@ impl Default for StackedGraphData {
 
 impl StackedGraphData {
     pub fn new() -> Self {
-        StackedGraphData {
+        Self {
             last_update: None,
             values: Vec::new(),
         }
@@ -242,7 +239,7 @@ impl Default for CpuStackedGraphData {
 
 impl CpuStackedGraphData {
     pub fn new() -> Self {
-        CpuStackedGraphData {
+        Self {
             last_update: None,
             values: Vec::new(),
         }
@@ -294,7 +291,7 @@ impl Default for SwapStackedGraphData {
 
 impl SwapStackedGraphData {
     pub fn new() -> Self {
-        SwapStackedGraphData {
+        Self {
             last_update: None,
             values: Vec::new(),
         }
@@ -348,7 +345,7 @@ impl Default for LoadStackedGraphData {
 
 impl LoadStackedGraphData {
     pub fn new() -> Self {
-        LoadStackedGraphData {
+        Self {
             last_update: None,
             values: Vec::new(),
         }
@@ -385,7 +382,7 @@ impl LoadStackedGraphData {
         self.values
             .iter()
             .map(|segs| segs.iter().sum::<f64>())
-            .fold(1.0_f64, |acc, sum| acc.max(sum))
+            .fold(1.0_f64, f64::max)
     }
 }
 
@@ -412,7 +409,7 @@ impl Default for TasksStackedGraphData {
 
 impl TasksStackedGraphData {
     pub fn new() -> Self {
-        TasksStackedGraphData {
+        Self {
             last_update: None,
             values: Vec::new(),
         }
@@ -449,7 +446,7 @@ impl TasksStackedGraphData {
         self.values
             .iter()
             .map(|segs| segs.iter().sum::<f64>())
-            .fold(1.0_f64, |acc, sum| acc.max(sum))
+            .fold(1.0_f64, f64::max)
     }
 }
 
@@ -482,7 +479,7 @@ impl StackedGraphValues for StackedGraphData {
         self.values.len()
     }
     fn get_segments(&self, index: usize) -> Option<&[f64]> {
-        self.values.get(index).map(|v| v.as_slice())
+        self.values.get(index).map(|v| &v[..])
     }
     fn zero_segments(&self) -> Vec<f64> {
         vec![0.0; STACKED_GRAPH_SEGMENTS]
@@ -497,7 +494,7 @@ impl StackedGraphValues for CpuStackedGraphData {
         self.values.len()
     }
     fn get_segments(&self, index: usize) -> Option<&[f64]> {
-        self.values.get(index).map(|v| v.as_slice())
+        self.values.get(index).map(|v| &v[..])
     }
     fn zero_segments(&self) -> Vec<f64> {
         vec![0.0; CPU_STACKED_GRAPH_SEGMENTS]
@@ -512,7 +509,7 @@ impl StackedGraphValues for SwapStackedGraphData {
         self.values.len()
     }
     fn get_segments(&self, index: usize) -> Option<&[f64]> {
-        self.values.get(index).map(|v| v.as_slice())
+        self.values.get(index).map(|v| &v[..])
     }
     fn zero_segments(&self) -> Vec<f64> {
         vec![0.0; SWAP_STACKED_GRAPH_SEGMENTS]
@@ -527,7 +524,7 @@ impl StackedGraphValues for LoadStackedGraphData {
         self.values.len()
     }
     fn get_segments(&self, index: usize) -> Option<&[f64]> {
-        self.values.get(index).map(|v| v.as_slice())
+        self.values.get(index).map(|v| &v[..])
     }
     fn zero_segments(&self) -> Vec<f64> {
         vec![0.0; LOAD_STACKED_GRAPH_SEGMENTS]
@@ -542,7 +539,7 @@ impl StackedGraphValues for TasksStackedGraphData {
         self.values.len()
     }
     fn get_segments(&self, index: usize) -> Option<&[f64]> {
-        self.values.get(index).map(|v| v.as_slice())
+        self.values.get(index).map(|v| &v[..])
     }
     fn zero_segments(&self) -> Vec<f64> {
         vec![0.0; TASKS_STACKED_GRAPH_SEGMENTS]
@@ -564,11 +561,11 @@ impl MeterMode {
     /// Get the default height for this mode
     pub fn default_height(&self) -> i32 {
         match self {
-            MeterMode::Bar => 1,
-            MeterMode::Text => 1,
-            MeterMode::Graph => DEFAULT_GRAPH_HEIGHT,
-            MeterMode::Led => 3,
-            MeterMode::StackedGraph => DEFAULT_GRAPH_HEIGHT,
+            Self::Bar => 1,
+            Self::Text => 1,
+            Self::Graph => DEFAULT_GRAPH_HEIGHT,
+            Self::Led => 3,
+            Self::StackedGraph => DEFAULT_GRAPH_HEIGHT,
         }
     }
 }
@@ -576,11 +573,11 @@ impl MeterMode {
 impl From<crate::core::MeterMode> for MeterMode {
     fn from(mode: crate::core::MeterMode) -> Self {
         match mode {
-            crate::core::MeterMode::Bar => MeterMode::Bar,
-            crate::core::MeterMode::Text => MeterMode::Text,
-            crate::core::MeterMode::Graph => MeterMode::Graph,
-            crate::core::MeterMode::Led => MeterMode::Led,
-            crate::core::MeterMode::StackedGraph => MeterMode::StackedGraph,
+            crate::core::MeterMode::Bar => Self::Bar,
+            crate::core::MeterMode::Text => Self::Text,
+            crate::core::MeterMode::Graph => Self::Graph,
+            crate::core::MeterMode::Led => Self::Led,
+            crate::core::MeterMode::StackedGraph => Self::StackedGraph,
         }
     }
 }
@@ -1330,12 +1327,9 @@ pub fn draw_graph_self_scaling(
     // For self-scaling, find max value from the portion of data we'll display
     let max_value = if values.len() >= needed_values {
         let start = values.len() - needed_values;
-        values[start..]
-            .iter()
-            .copied()
-            .fold(1.0_f64, |acc, v| acc.max(v))
+        values[start..].iter().copied().fold(1.0_f64, f64::max)
     } else {
-        values.iter().copied().fold(1.0_f64, |acc, v| acc.max(v))
+        values.iter().copied().fold(1.0_f64, f64::max)
     };
 
     // Total vertical resolution: height rows × 4 dots per row
@@ -1747,12 +1741,12 @@ pub fn draw_load_stacked_graph(
         values[start..]
             .iter()
             .map(|segs| segs.iter().sum::<f64>())
-            .fold(1.0_f64, |acc, sum| acc.max(sum))
+            .fold(1.0_f64, f64::max)
     } else {
         values
             .iter()
             .map(|segs| segs.iter().sum::<f64>())
-            .fold(1.0_f64, |acc, sum| acc.max(sum))
+            .fold(1.0_f64, f64::max)
     };
 
     draw_stacked_graph_generic(
@@ -1804,12 +1798,12 @@ pub fn draw_tasks_stacked_graph(
         values[start..]
             .iter()
             .map(|segs| segs.iter().sum::<f64>())
-            .fold(1.0_f64, |acc, sum| acc.max(sum))
+            .fold(1.0_f64, f64::max)
     } else {
         values
             .iter()
             .map(|segs| segs.iter().sum::<f64>())
-            .fold(1.0_f64, |acc, sum| acc.max(sum))
+            .fold(1.0_f64, f64::max)
     };
 
     draw_stacked_graph_generic(
@@ -2069,15 +2063,11 @@ mod tests {
                 let result = GRAPH_DOTS_UTF8.get(idx);
                 assert!(
                     result.is_some(),
-                    "Index {} (left={}, right={}) should be valid",
-                    idx,
-                    left_dots,
-                    right_dots
+                    "Index {idx} (left={left_dots}, right={right_dots}) should be valid"
                 );
                 assert!(
                     !result.unwrap().is_empty() || idx == 0,
-                    "Character at index {} should not be empty (except space at 0)",
-                    idx
+                    "Character at index {idx} should not be empty (except space at 0)"
                 );
             }
         }

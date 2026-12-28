@@ -23,7 +23,7 @@ impl MeterInfo {
         display_name: &'static str,
         description: &'static str,
     ) -> Self {
-        MeterInfo {
+        Self {
             name,
             display_name,
             description,
@@ -36,7 +36,7 @@ impl MeterInfo {
         display_name: &'static str,
         description: &'static str,
     ) -> Self {
-        MeterInfo {
+        Self {
             name,
             display_name,
             description,
@@ -321,5 +321,5 @@ pub fn meter_display_name(name: &str, mode: MeterMode) -> String {
         MeterMode::StackedGraph => "[Stacked]",
     };
 
-    format!("{} {}", base_name, mode_str)
+    format!("{base_name} {mode_str}")
 }

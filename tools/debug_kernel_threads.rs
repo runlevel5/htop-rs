@@ -67,7 +67,7 @@ fn linux_main() {
                 );
             }
             Err(e) => {
-                println!("[FAIL] PID {:5}: ERROR - {}", pid, e);
+                println!("[FAIL] PID {pid:5}: ERROR - {e}");
             }
         }
     }

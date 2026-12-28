@@ -35,7 +35,7 @@ const VM_SWAPUSAGE: c_int = 5;
 
 // Process flags from <sys/proc.h>
 // P_TRANSLATED indicates process is running under Rosetta 2 translation (x86_64 on ARM)
-const P_TRANSLATED: u32 = 0x00020000;
+const P_TRANSLATED: u32 = 0x0002_0000;
 
 // Host statistics
 const HOST_VM_INFO64: c_int = 4;
@@ -385,7 +385,7 @@ pub fn get_system_info(machine: &mut Machine) {
 
     // Get kernel version
     if let Some(version) = sysctlbyname_string("kern.osrelease") {
-        machine.kernel_version = format!("Darwin {}", version);
+        machine.kernel_version = format!("Darwin {version}");
     }
 
     // Get boot time and calculate uptime

@@ -405,7 +405,7 @@ pub struct MouseEvent {
 /// BUTTON5_PRESSED constant for wheel down (if not available in ncurses)
 /// On macOS ncurses, BUTTON5 may not be defined, so we use a fallback value
 /// The typical value from ncurses 6 mouse version 2 is 0x200000
-const BUTTON5_PRESSED_COMPAT: u64 = 0x200000;
+const BUTTON5_PRESSED_COMPAT: u64 = 0x0020_0000;
 
 impl MouseEvent {
     /// Check if this was a left button release
@@ -517,10 +517,10 @@ impl Crt {
         // Set up colors
         if screen.has_colors() {
             if let Err(e) = screen.start_color() {
-                eprintln!("Warning: Failed to start colors: {:?}", e);
+                eprintln!("Warning: Failed to start colors: {e:?}");
             }
             if let Err(e) = screen.use_default_colors() {
-                eprintln!("Warning: Failed to enable default colors: {:?}", e);
+                eprintln!("Warning: Failed to enable default colors: {e:?}");
             }
         }
 
@@ -531,7 +531,7 @@ impl Crt {
         let screen_height = screen.lines();
         let screen_width = screen.cols();
 
-        let mut crt = Crt {
+        let mut crt = Self {
             screen,
             colors: vec![0; ColorElement::Last as usize],
             color_scheme: settings.color_scheme,
@@ -659,10 +659,7 @@ impl Crt {
                     if let Err(e) = self.screen.init_pair(idx, i, bg)
                         && debug_colors
                     {
-                        eprintln!(
-                            "DEBUG: init_pair({}, fg={}, bg={}) failed: {:?}",
-                            idx, i, bg, e
-                        );
+                        eprintln!("DEBUG: init_pair({idx}, fg={i}, bg={bg}) failed: {e:?}");
                     }
                 }
             }
@@ -679,8 +676,7 @@ impl Crt {
             && debug_colors
         {
             eprintln!(
-                "DEBUG: init_pair(GRAY_BLACK={}, fg={}, bg={}) failed: {:?}",
-                COLOR_INDEX_GRAY_BLACK, gray_fg, gray_bg, e
+                "DEBUG: init_pair(GRAY_BLACK={COLOR_INDEX_GRAY_BLACK}, fg={gray_fg}, bg={gray_bg}) failed: {e:?}"
             );
         }
 
@@ -691,8 +687,7 @@ impl Crt {
             && debug_colors
         {
             eprintln!(
-                "DEBUG: init_pair(WHITE_DEFAULT={}, fg={}, bg=-1) failed: {:?}",
-                COLOR_INDEX_WHITE_DEFAULT, COLOR_WHITE, e
+                "DEBUG: init_pair(WHITE_DEFAULT={COLOR_INDEX_WHITE_DEFAULT}, fg={COLOR_WHITE}, bg=-1) failed: {e:?}"
             );
         }
 
@@ -705,8 +700,7 @@ impl Crt {
             && debug_colors
         {
             eprintln!(
-                "DEBUG: init_pair(WHITE_BLACK={}, fg={}, bg={}) failed: {:?}",
-                COLOR_INDEX_WHITE_BLACK, COLOR_WHITE, white_black_bg, e
+                "DEBUG: init_pair(WHITE_BLACK={COLOR_INDEX_WHITE_BLACK}, fg={COLOR_WHITE}, bg={white_black_bg}) failed: {e:?}"
             );
         }
 

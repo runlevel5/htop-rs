@@ -61,7 +61,7 @@ impl SystemMeter {
         if let Some(edition) = info.edition()
             && !edition.is_empty()
         {
-            parts.push(format!("({})", edition));
+            parts.push(format!("({edition})"));
         }
 
         parts.join(" ")

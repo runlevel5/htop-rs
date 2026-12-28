@@ -204,7 +204,7 @@ mod tests {
         assert_eq!(count_digits(99), 2);
         assert_eq!(count_digits(100), 3);
         assert_eq!(count_digits(99999), 5);
-        assert_eq!(count_digits(100000), 6);
+        assert_eq!(count_digits(100_000), 6);
     }
 
     #[test]
@@ -217,10 +217,10 @@ mod tests {
         assert_eq!(fw.pid_digits, 5);
 
         // Large PIDs should expand
-        fw.set_pid_width(100000);
+        fw.set_pid_width(100_000);
         assert_eq!(fw.pid_digits, 6);
 
-        fw.set_pid_width(1000000);
+        fw.set_pid_width(1_000_000);
         assert_eq!(fw.pid_digits, 7);
     }
 

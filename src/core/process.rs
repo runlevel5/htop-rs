@@ -31,40 +31,40 @@ impl ProcessState {
     /// Convert process state to a single character representation
     pub fn to_char(self) -> char {
         match self {
-            ProcessState::Unknown => '?',
-            ProcessState::Runnable => 'R',
-            ProcessState::Running => 'R',
-            ProcessState::Queued => 'Q',
-            ProcessState::Waiting => 'S',
-            ProcessState::UninterruptibleWait => 'D',
-            ProcessState::Blocked => 'D',
-            ProcessState::Paging => 'W',
-            ProcessState::Stopped => 'T',
-            ProcessState::Traced => 't',
-            ProcessState::Zombie => 'Z',
-            ProcessState::Defunct => 'X',
-            ProcessState::Idle => 'I',
-            ProcessState::Sleeping => 'S',
+            Self::Unknown => '?',
+            Self::Runnable => 'R',
+            Self::Running => 'R',
+            Self::Queued => 'Q',
+            Self::Waiting => 'S',
+            Self::UninterruptibleWait => 'D',
+            Self::Blocked => 'D',
+            Self::Paging => 'W',
+            Self::Stopped => 'T',
+            Self::Traced => 't',
+            Self::Zombie => 'Z',
+            Self::Defunct => 'X',
+            Self::Idle => 'I',
+            Self::Sleeping => 'S',
         }
     }
 
     /// Get a description of the process state
     pub fn description(self) -> &'static str {
         match self {
-            ProcessState::Unknown => "Unknown",
-            ProcessState::Runnable => "Runnable",
-            ProcessState::Running => "Running",
-            ProcessState::Queued => "Queued",
-            ProcessState::Waiting => "Waiting",
-            ProcessState::UninterruptibleWait => "Uninterruptible Wait",
-            ProcessState::Blocked => "Blocked",
-            ProcessState::Paging => "Paging",
-            ProcessState::Stopped => "Stopped",
-            ProcessState::Traced => "Traced",
-            ProcessState::Zombie => "Zombie",
-            ProcessState::Defunct => "Defunct",
-            ProcessState::Idle => "Idle",
-            ProcessState::Sleeping => "Sleeping",
+            Self::Unknown => "Unknown",
+            Self::Runnable => "Runnable",
+            Self::Running => "Running",
+            Self::Queued => "Queued",
+            Self::Waiting => "Waiting",
+            Self::UninterruptibleWait => "Uninterruptible Wait",
+            Self::Blocked => "Blocked",
+            Self::Paging => "Paging",
+            Self::Stopped => "Stopped",
+            Self::Traced => "Traced",
+            Self::Zombie => "Zombie",
+            Self::Defunct => "Defunct",
+            Self::Idle => "Idle",
+            Self::Sleeping => "Sleeping",
         }
     }
 }
@@ -123,7 +123,7 @@ impl ScanFlags {
     /// Compute scan flags from a list of process fields.
     /// This ORs together the flags required by each field.
     pub fn from_fields(fields: &[ProcessField]) -> Self {
-        let mut flags = ScanFlags::empty();
+        let mut flags = Self::empty();
         for field in fields {
             flags |= field.flags();
         }
@@ -258,91 +258,91 @@ pub enum ProcessField {
 
 impl ProcessField {
     /// Get all process fields for the current platform
-    pub fn all() -> Vec<ProcessField> {
+    pub fn all() -> Vec<Self> {
         #[allow(unused_mut)] // only extended on platforms with extra fields
         let mut fields = vec![
             // Common fields (all platforms)
-            ProcessField::Pid,
-            ProcessField::Command,
-            ProcessField::State,
-            ProcessField::Ppid,
-            ProcessField::Pgrp,
-            ProcessField::Session,
-            ProcessField::Tty,
-            ProcessField::Tpgid,
-            ProcessField::Minflt,
-            ProcessField::Majflt,
-            ProcessField::Priority,
-            ProcessField::Nice,
-            ProcessField::Starttime,
-            ProcessField::Processor,
-            ProcessField::MSize,
-            ProcessField::MResident,
-            ProcessField::StUid,
-            ProcessField::PercentCpu,
-            ProcessField::PercentMem,
-            ProcessField::User,
-            ProcessField::Time,
-            ProcessField::Nlwp,
-            ProcessField::Tgid,
-            ProcessField::PercentNormCpu,
-            ProcessField::Elapsed,
-            ProcessField::SchedulerPolicy,
-            ProcessField::ProcComm,
-            ProcessField::ProcExe,
-            ProcessField::Cwd,
+            Self::Pid,
+            Self::Command,
+            Self::State,
+            Self::Ppid,
+            Self::Pgrp,
+            Self::Session,
+            Self::Tty,
+            Self::Tpgid,
+            Self::Minflt,
+            Self::Majflt,
+            Self::Priority,
+            Self::Nice,
+            Self::Starttime,
+            Self::Processor,
+            Self::MSize,
+            Self::MResident,
+            Self::StUid,
+            Self::PercentCpu,
+            Self::PercentMem,
+            Self::User,
+            Self::Time,
+            Self::Nlwp,
+            Self::Tgid,
+            Self::PercentNormCpu,
+            Self::Elapsed,
+            Self::SchedulerPolicy,
+            Self::ProcComm,
+            Self::ProcExe,
+            Self::Cwd,
         ];
 
         // Linux-specific fields
         #[cfg(target_os = "linux")]
         {
             fields.extend([
-                ProcessField::Cminflt,
-                ProcessField::Cmajflt,
-                ProcessField::Utime,
-                ProcessField::Stime,
-                ProcessField::Cutime,
-                ProcessField::Cstime,
-                ProcessField::MShare,
-                ProcessField::MText,
-                ProcessField::MData,
-                ProcessField::MLib,
-                ProcessField::Rchar,
-                ProcessField::Wchar,
-                ProcessField::Syscr,
-                ProcessField::Syscw,
-                ProcessField::Rbytes,
-                ProcessField::Wbytes,
-                ProcessField::Cnclwb,
-                ProcessField::IOReadRate,
-                ProcessField::IOWriteRate,
-                ProcessField::IORate,
-                ProcessField::CGroup,
-                ProcessField::Oom,
-                ProcessField::IOPriority,
-                ProcessField::PercentCpuDelay,
-                ProcessField::PercentIODelay,
-                ProcessField::PercentSwapDelay,
-                ProcessField::MPss,
-                ProcessField::MSwap,
-                ProcessField::MPsswp,
-                ProcessField::Ctxt,
-                ProcessField::SecAttr,
-                ProcessField::AutogroupId,
-                ProcessField::AutogroupNice,
-                ProcessField::CCGroup,
-                ProcessField::Container,
-                ProcessField::MPriv,
-                ProcessField::GpuTime,
-                ProcessField::GpuPercent,
-                ProcessField::IsContainer,
+                Self::Cminflt,
+                Self::Cmajflt,
+                Self::Utime,
+                Self::Stime,
+                Self::Cutime,
+                Self::Cstime,
+                Self::MShare,
+                Self::MText,
+                Self::MData,
+                Self::MLib,
+                Self::Rchar,
+                Self::Wchar,
+                Self::Syscr,
+                Self::Syscw,
+                Self::Rbytes,
+                Self::Wbytes,
+                Self::Cnclwb,
+                Self::IOReadRate,
+                Self::IOWriteRate,
+                Self::IORate,
+                Self::CGroup,
+                Self::Oom,
+                Self::IOPriority,
+                Self::PercentCpuDelay,
+                Self::PercentIODelay,
+                Self::PercentSwapDelay,
+                Self::MPss,
+                Self::MSwap,
+                Self::MPsswp,
+                Self::Ctxt,
+                Self::SecAttr,
+                Self::AutogroupId,
+                Self::AutogroupNice,
+                Self::CCGroup,
+                Self::Container,
+                Self::MPriv,
+                Self::GpuTime,
+                Self::GpuPercent,
+                Self::IsContainer,
             ]);
         }
 
         // macOS-specific fields
         #[cfg(target_os = "macos")]
         {
-            fields.push(ProcessField::Translated);
+            fields.push(Self::Translated);
         }
 
         fields
@@ -352,119 +352,119 @@ impl ProcessField {
     pub fn name(self) -> &'static str {
         match self {
             // Common fields
-            ProcessField::Pid => "PID",
-            ProcessField::Command => "Command",
-            ProcessField::State => "STATE",
-            ProcessField::Ppid => "PPID",
-            ProcessField::Pgrp => "PGRP",
-            ProcessField::Session => "SESSION",
-            ProcessField::Tty => "TTY",
-            ProcessField::Tpgid => "TPGID",
-            ProcessField::Minflt => "MINFLT",
-            ProcessField::Majflt => "MAJFLT",
-            ProcessField::Priority => "PRIORITY",
-            ProcessField::Nice => "NICE",
-            ProcessField::Starttime => "STARTTIME",
-            ProcessField::Processor => "PROCESSOR",
-            ProcessField::MSize => "M_VIRT",
-            ProcessField::MResident => "M_RESIDENT",
-            ProcessField::StUid => "ST_UID",
-            ProcessField::PercentCpu => "PERCENT_CPU",
-            ProcessField::PercentMem => "PERCENT_MEM",
-            ProcessField::User => "USER",
-            ProcessField::Time => "TIME",
-            ProcessField::Nlwp => "NLWP",
-            ProcessField::Tgid => "TGID",
-            ProcessField::PercentNormCpu => "PERCENT_NORM_CPU",
-            ProcessField::Elapsed => "ELAPSED",
-            ProcessField::SchedulerPolicy => "SCHEDULERPOLICY",
-            ProcessField::ProcComm => "COMM",
-            ProcessField::ProcExe => "EXE",
-            ProcessField::Cwd => "CWD",
+            Self::Pid => "PID",
+            Self::Command => "Command",
+            Self::State => "STATE",
+            Self::Ppid => "PPID",
+            Self::Pgrp => "PGRP",
+            Self::Session => "SESSION",
+            Self::Tty => "TTY",
+            Self::Tpgid => "TPGID",
+            Self::Minflt => "MINFLT",
+            Self::Majflt => "MAJFLT",
+            Self::Priority => "PRIORITY",
+            Self::Nice => "NICE",
+            Self::Starttime => "STARTTIME",
+            Self::Processor => "PROCESSOR",
+            Self::MSize => "M_VIRT",
+            Self::MResident => "M_RESIDENT",
+            Self::StUid => "ST_UID",
+            Self::PercentCpu => "PERCENT_CPU",
+            Self::PercentMem => "PERCENT_MEM",
+            Self::User => "USER",
+            Self::Time => "TIME",
+            Self::Nlwp => "NLWP",
+            Self::Tgid => "TGID",
+            Self::PercentNormCpu => "PERCENT_NORM_CPU",
+            Self::Elapsed => "ELAPSED",
+            Self::SchedulerPolicy => "SCHEDULERPOLICY",
+            Self::ProcComm => "COMM",
+            Self::ProcExe => "EXE",
+            Self::Cwd => "CWD",
 
             // Linux-specific fields
             #[cfg(target_os = "linux")]
-            ProcessField::Cminflt => "CMINFLT",
+            Self::Cminflt => "CMINFLT",
             #[cfg(target_os = "linux")]
-            ProcessField::Cmajflt => "CMAJFLT",
+            Self::Cmajflt => "CMAJFLT",
             #[cfg(target_os = "linux")]
-            ProcessField::Utime => "UTIME",
+            Self::Utime => "UTIME",
             #[cfg(target_os = "linux")]
-            ProcessField::Stime => "STIME",
+            Self::Stime => "STIME",
             #[cfg(target_os = "linux")]
-            ProcessField::Cutime => "CUTIME",
+            Self::Cutime => "CUTIME",
             #[cfg(target_os = "linux")]
-            ProcessField::Cstime => "CSTIME",
+            Self::Cstime => "CSTIME",
             #[cfg(target_os = "linux")]
-            ProcessField::MShare => "M_SHARE",
+            Self::MShare => "M_SHARE",
             #[cfg(target_os = "linux")]
-            ProcessField::MText => "M_TRS",
+            Self::MText => "M_TRS",
             #[cfg(target_os = "linux")]
-            ProcessField::MData => "M_DRS",
+            Self::MData => "M_DRS",
             #[cfg(target_os = "linux")]
-            ProcessField::MLib => "M_LRS",
+            Self::MLib => "M_LRS",
             #[cfg(target_os = "linux")]
-            ProcessField::Rchar => "RCHAR",
+            Self::Rchar => "RCHAR",
             #[cfg(target_os = "linux")]
-            ProcessField::Wchar => "WCHAR",
+            Self::Wchar => "WCHAR",
             #[cfg(target_os = "linux")]
-            ProcessField::Syscr => "SYSCR",
+            Self::Syscr => "SYSCR",
             #[cfg(target_os = "linux")]
-            ProcessField::Syscw => "SYSCW",
+            Self::Syscw => "SYSCW",
             #[cfg(target_os = "linux")]
-            ProcessField::Rbytes => "RBYTES",
+            Self::Rbytes => "RBYTES",
             #[cfg(target_os = "linux")]
-            ProcessField::Wbytes => "WBYTES",
+            Self::Wbytes => "WBYTES",
             #[cfg(target_os = "linux")]
-            ProcessField::Cnclwb => "CNCLWB",
+            Self::Cnclwb => "CNCLWB",
             #[cfg(target_os = "linux")]
-            ProcessField::IOReadRate => "IO_READ_RATE",
+            Self::IOReadRate => "IO_READ_RATE",
             #[cfg(target_os = "linux")]
-            ProcessField::IOWriteRate => "IO_WRITE_RATE",
+            Self::IOWriteRate => "IO_WRITE_RATE",
             #[cfg(target_os = "linux")]
-            ProcessField::IORate => "IO_RATE",
+            Self::IORate => "IO_RATE",
             #[cfg(target_os = "linux")]
-            ProcessField::CGroup => "CGROUP",
+            Self::CGroup => "CGROUP",
             #[cfg(target_os = "linux")]
-            ProcessField::Oom => "OOM",
+            Self::Oom => "OOM",
             #[cfg(target_os = "linux")]
-            ProcessField::IOPriority => "IO_PRIORITY",
+            Self::IOPriority => "IO_PRIORITY",
             #[cfg(target_os = "linux")]
-            ProcessField::PercentCpuDelay => "PERCENT_CPU_DELAY",
+            Self::PercentCpuDelay => "PERCENT_CPU_DELAY",
             #[cfg(target_os = "linux")]
-            ProcessField::PercentIODelay => "PERCENT_IO_DELAY",
+            Self::PercentIODelay => "PERCENT_IO_DELAY",
             #[cfg(target_os = "linux")]
-            ProcessField::PercentSwapDelay => "PERCENT_SWAP_DELAY",
+            Self::PercentSwapDelay => "PERCENT_SWAP_DELAY",
             #[cfg(target_os = "linux")]
-            ProcessField::MPss => "M_PSS",
+            Self::MPss => "M_PSS",
             #[cfg(target_os = "linux")]
-            ProcessField::MSwap => "M_SWAP",
+            Self::MSwap => "M_SWAP",
             #[cfg(target_os = "linux")]
-            ProcessField::MPsswp => "M_PSSWP",
+            Self::MPsswp => "M_PSSWP",
             #[cfg(target_os = "linux")]
-            ProcessField::Ctxt => "CTXT",
+            Self::Ctxt => "CTXT",
             #[cfg(target_os = "linux")]
-            ProcessField::SecAttr => "SECATTR",
+            Self::SecAttr => "SECATTR",
             #[cfg(target_os = "linux")]
-            ProcessField::AutogroupId => "AUTOGROUP_ID",
+            Self::AutogroupId => "AUTOGROUP_ID",
             #[cfg(target_os = "linux")]
-            ProcessField::AutogroupNice => "AUTOGROUP_NICE",
+            Self::AutogroupNice => "AUTOGROUP_NICE",
             #[cfg(target_os = "linux")]
-            ProcessField::CCGroup => "CCGROUP",
+            Self::CCGroup => "CCGROUP",
             #[cfg(target_os = "linux")]
-            ProcessField::Container => "CONTAINER",
+            Self::Container => "CONTAINER",
             #[cfg(target_os = "linux")]
-            ProcessField::MPriv => "M_PRIV",
+            Self::MPriv => "M_PRIV",
             #[cfg(target_os = "linux")]
-            ProcessField::GpuTime => "GPU_TIME",
+            Self::GpuTime => "GPU_TIME",
             #[cfg(target_os = "linux")]
-            ProcessField::GpuPercent => "GPU_PERCENT",
+            Self::GpuPercent => "GPU_PERCENT",
             #[cfg(target_os = "linux")]
-            ProcessField::IsContainer => "ISCONTAINER",
+            Self::IsContainer => "ISCONTAINER",
 
             // macOS-specific fields
             #[cfg(target_os = "macos")]
-            ProcessField::Translated => "TRANSLATED",
+            Self::Translated => "TRANSLATED",
         }
     }
 
@@ -473,17 +473,17 @@ impl ProcessField {
     pub fn base_title(self) -> &'static str {
         match self {
             // PID columns - base title without padding
-            ProcessField::Pid => "PID",
-            ProcessField::Ppid => "PPID",
-            ProcessField::Pgrp => "PGRP",
-            ProcessField::Session => "SID",
-            ProcessField::Tpgid => "TPGID",
-            ProcessField::Tgid => "TGID",
+            Self::Pid => "PID",
+            Self::Ppid => "PPID",
+            Self::Pgrp => "PGRP",
+            Self::Session => "SID",
+            Self::Tpgid => "TPGID",
+            Self::Tgid => "TGID",
             // UID column
-            ProcessField::StUid => "UID",
+            Self::StUid => "UID",
             // Auto-width columns
-            ProcessField::PercentCpu => "CPU%",
-            ProcessField::PercentNormCpu => "NCPU%",
+            Self::PercentCpu => "CPU%",
+            Self::PercentNormCpu => "NCPU%",
             // All other fields use their regular title
             _ => self.title(),
         }
@@ -496,119 +496,119 @@ impl ProcessField {
         match self {
             // Common fields
             // PID columns use 5 digits + 1 space = 6 chars (matching C htop's ROW_MIN_PID_DIGITS=5)
-            ProcessField::Pid => "  PID ",
-            ProcessField::Command => "Command ",
-            ProcessField::State => "S ",
-            ProcessField::Ppid => " PPID ",
-            ProcessField::Pgrp => " PGRP ",
-            ProcessField::Session => "  SID ",
-            ProcessField::Tty => "TTY      ",
-            ProcessField::Tpgid => "TPGID ",
-            ProcessField::Minflt => "     MINFLT ",
-            ProcessField::Majflt => "     MAJFLT ",
-            ProcessField::Priority => "PRI ",
-            ProcessField::Nice => " NI ",
-            ProcessField::Starttime => "START ",
-            ProcessField::Processor => "CPU ",
-            ProcessField::MSize => " VIRT ",
-            ProcessField::MResident => "  RES ",
-            ProcessField::StUid => "  UID ",
-            ProcessField::PercentCpu => " CPU%",
-            ProcessField::PercentMem => "MEM% ",
-            ProcessField::User => "USER       ",
-            ProcessField::Time => "  TIME+  ",
-            ProcessField::Nlwp => "NLWP ",
-            ProcessField::Tgid => " TGID ",
-            ProcessField::PercentNormCpu => "NCPU%",
-            ProcessField::Elapsed => "ELAPSED  ",
-            ProcessField::SchedulerPolicy => "SCHED ",
-            ProcessField::ProcComm => "COMM            ",
-            ProcessField::ProcExe => "EXE             ",
-            ProcessField::Cwd => "CWD                       ",
+            Self::Pid => "  PID ",
+            Self::Command => "Command ",
+            Self::State => "S ",
+            Self::Ppid => " PPID ",
+            Self::Pgrp => " PGRP ",
+            Self::Session => "  SID ",
+            Self::Tty => "TTY      ",
+            Self::Tpgid => "TPGID ",
+            Self::Minflt => "     MINFLT ",
+            Self::Majflt => "     MAJFLT ",
+            Self::Priority => "PRI ",
+            Self::Nice => " NI ",
+            Self::Starttime => "START ",
+            Self::Processor => "CPU ",
+            Self::MSize => " VIRT ",
+            Self::MResident => "  RES ",
+            Self::StUid => "  UID ",
+            Self::PercentCpu => " CPU%",
+            Self::PercentMem => "MEM% ",
+            Self::User => "USER       ",
+            Self::Time => "  TIME+  ",
+            Self::Nlwp => "NLWP ",
+            Self::Tgid => " TGID ",
+            Self::PercentNormCpu => "NCPU%",
+            Self::Elapsed => "ELAPSED  ",
+            Self::SchedulerPolicy => "SCHED ",
+            Self::ProcComm => "COMM            ",
+            Self::ProcExe => "EXE             ",
+            Self::Cwd => "CWD                       ",
 
             // Linux-specific fields
             #[cfg(target_os = "linux")]
-            ProcessField::Cminflt => "    CMINFLT ",
+            Self::Cminflt => "    CMINFLT ",
             #[cfg(target_os = "linux")]
-            ProcessField::Cmajflt => "    CMAJFLT ",
+            Self::Cmajflt => "    CMAJFLT ",
             #[cfg(target_os = "linux")]
-            ProcessField::Utime => " UTIME+  ",
+            Self::Utime => " UTIME+  ",
             #[cfg(target_os = "linux")]
-            ProcessField::Stime => " STIME+  ",
+            Self::Stime => " STIME+  ",
             #[cfg(target_os = "linux")]
-            ProcessField::Cutime => " CUTIME+ ",
+            Self::Cutime => " CUTIME+ ",
             #[cfg(target_os = "linux")]
-            ProcessField::Cstime => " CSTIME+ ",
+            Self::Cstime => " CSTIME+ ",
             #[cfg(target_os = "linux")]
-            ProcessField::MShare => "  SHR ",
+            Self::MShare => "  SHR ",
             #[cfg(target_os = "linux")]
-            ProcessField::MText => " CODE ",
+            Self::MText => " CODE ",
             #[cfg(target_os = "linux")]
-            ProcessField::MData => " DATA ",
+            Self::MData => " DATA ",
             #[cfg(target_os = "linux")]
-            ProcessField::MLib => "  LIB ",
+            Self::MLib => "  LIB ",
             #[cfg(target_os = "linux")]
-            ProcessField::Rchar => "RCHAR ",
+            Self::Rchar => "RCHAR ",
             #[cfg(target_os = "linux")]
-            ProcessField::Wchar => "WCHAR ",
+            Self::Wchar => "WCHAR ",
             #[cfg(target_os = "linux")]
-            ProcessField::Syscr => "  READ_SYSC ",
+            Self::Syscr => "  READ_SYSC ",
             #[cfg(target_os = "linux")]
-            ProcessField::Syscw => " WRITE_SYSC ",
+            Self::Syscw => " WRITE_SYSC ",
             #[cfg(target_os = "linux")]
-            ProcessField::Rbytes => " IO_R ",
+            Self::Rbytes => " IO_R ",
             #[cfg(target_os = "linux")]
-            ProcessField::Wbytes => " IO_W ",
+            Self::Wbytes => " IO_W ",
             #[cfg(target_os = "linux")]
-            ProcessField::Cnclwb => " IO_C ",
+            Self::Cnclwb => " IO_C ",
             #[cfg(target_os = "linux")]
-            ProcessField::IOReadRate => "  DISK READ ",
+            Self::IOReadRate => "  DISK READ ",
             #[cfg(target_os = "linux")]
-            ProcessField::IOWriteRate => " DISK WRITE ",
+            Self::IOWriteRate => " DISK WRITE ",
             #[cfg(target_os = "linux")]
-            ProcessField::IORate => "   DISK R/W ",
+            Self::IORate => "   DISK R/W ",
             #[cfg(target_os = "linux")]
-            ProcessField::CGroup => "CGROUP (raw)",
+            Self::CGroup => "CGROUP (raw)",
             #[cfg(target_os = "linux")]
-            ProcessField::Oom => " OOM ",
+            Self::Oom => " OOM ",
             #[cfg(target_os = "linux")]
-            ProcessField::IOPriority => "IO ",
+            Self::IOPriority => "IO ",
             #[cfg(target_os = "linux")]
-            ProcessField::PercentCpuDelay => "CPUD% ",
+            Self::PercentCpuDelay => "CPUD% ",
             #[cfg(target_os = "linux")]
-            ProcessField::PercentIODelay => " IOD% ",
+            Self::PercentIODelay => " IOD% ",
             #[cfg(target_os = "linux")]
-            ProcessField::PercentSwapDelay => "SWPD% ",
+            Self::PercentSwapDelay => "SWPD% ",
             #[cfg(target_os = "linux")]
-            ProcessField::MPss => "  PSS ",
+            Self::MPss => "  PSS ",
             #[cfg(target_os = "linux")]
-            ProcessField::MSwap => " SWAP ",
+            Self::MSwap => " SWAP ",
             #[cfg(target_os = "linux")]
-            ProcessField::MPsswp => " PSSWP ",
+            Self::MPsswp => " PSSWP ",
             #[cfg(target_os = "linux")]
-            ProcessField::Ctxt => " CTXT ",
+            Self::Ctxt => " CTXT ",
             #[cfg(target_os = "linux")]
-            ProcessField::SecAttr => "Security Attribute",
+            Self::SecAttr => "Security Attribute",
             #[cfg(target_os = "linux")]
-            ProcessField::AutogroupId => "AGRP",
+            Self::AutogroupId => "AGRP",
             #[cfg(target_os = "linux")]
-            ProcessField::AutogroupNice => " ANI",
+            Self::AutogroupNice => " ANI",
             #[cfg(target_os = "linux")]
-            ProcessField::CCGroup => "CGROUP (compressed)",
+            Self::CCGroup => "CGROUP (compressed)",
             #[cfg(target_os = "linux")]
-            ProcessField::Container => "CONTAINER",
+            Self::Container => "CONTAINER",
             #[cfg(target_os = "linux")]
-            ProcessField::MPriv => " PRIV ",
+            Self::MPriv => " PRIV ",
             #[cfg(target_os = "linux")]
-            ProcessField::GpuTime => "GPU_TIME ",
+            Self::GpuTime => "GPU_TIME ",
             #[cfg(target_os = "linux")]
-            ProcessField::GpuPercent => " GPU% ",
+            Self::GpuPercent => " GPU% ",
             #[cfg(target_os = "linux")]
-            ProcessField::IsContainer => "CONT ",
+            Self::IsContainer => "CONT ",
 
             // macOS-specific fields
             #[cfg(target_os = "macos")]
-            ProcessField::Translated => "T ",
+            Self::Translated => "T ",
         }
     }
 
@@ -616,159 +616,145 @@ impl ProcessField {
     pub fn description(self) -> &'static str {
         match self {
             // Common fields
-            ProcessField::Pid => "Process/thread ID",
-            ProcessField::Command => "Command line (insert as last column only)",
-            ProcessField::State => {
+            Self::Pid => "Process/thread ID",
+            Self::Command => "Command line (insert as last column only)",
+            Self::State => {
                 "Process state (S sleeping, R running, D disk, Z zombie, T traced, W paging)"
             }
-            ProcessField::Ppid => "Parent process ID",
-            ProcessField::Pgrp => "Process group ID",
-            ProcessField::Session => "Process's session ID",
-            ProcessField::Tty => "Controlling terminal",
-            ProcessField::Tpgid => "Process ID of the fg process group of the controlling terminal",
-            ProcessField::Minflt => {
+            Self::Ppid => "Parent process ID",
+            Self::Pgrp => "Process group ID",
+            Self::Session => "Process's session ID",
+            Self::Tty => "Controlling terminal",
+            Self::Tpgid => "Process ID of the fg process group of the controlling terminal",
+            Self::Minflt => {
                 "Number of minor faults which have not required loading a memory page from disk"
             }
-            ProcessField::Majflt => {
+            Self::Majflt => {
                 "Number of major faults which have required loading a memory page from disk"
             }
-            ProcessField::Priority => "Kernel's internal priority for the process",
-            ProcessField::Nice => {
+            Self::Priority => "Kernel's internal priority for the process",
+            Self::Nice => {
                 "Nice value (the higher the value, the more it lets other processes take priority)"
             }
-            ProcessField::Starttime => "Time the process was started",
-            ProcessField::Processor => "Id of the CPU the process last executed on",
-            ProcessField::MSize => "Total program size in virtual memory",
-            ProcessField::MResident => {
+            Self::Starttime => "Time the process was started",
+            Self::Processor => "Id of the CPU the process last executed on",
+            Self::MSize => "Total program size in virtual memory",
+            Self::MResident => {
                 "Resident set size, size of the text and data sections, plus stack usage"
             }
-            ProcessField::StUid => "User ID of the process owner",
-            ProcessField::PercentCpu => {
-                "Percentage of the CPU time the process used in the last sampling"
-            }
-            ProcessField::PercentMem => {
+            Self::StUid => "User ID of the process owner",
+            Self::PercentCpu => "Percentage of the CPU time the process used in the last sampling",
+            Self::PercentMem => {
                 "Percentage of the memory the process is using, based on resident memory size"
             }
-            ProcessField::User => {
-                "Username of the process owner (or user ID if name cannot be determined)"
-            }
-            ProcessField::Time => "Total time the process has spent in user and system time",
-            ProcessField::Nlwp => "Number of threads in the process",
-            ProcessField::Tgid => "Thread group ID (i.e. process ID)",
-            ProcessField::PercentNormCpu => {
+            Self::User => "Username of the process owner (or user ID if name cannot be determined)",
+            Self::Time => "Total time the process has spent in user and system time",
+            Self::Nlwp => "Number of threads in the process",
+            Self::Tgid => "Thread group ID (i.e. process ID)",
+            Self::PercentNormCpu => {
                 "Normalized percentage of the CPU time the process used in the last sampling (normalized by cpu count)"
             }
-            ProcessField::Elapsed => "Time since the process was started",
-            ProcessField::SchedulerPolicy => "Current scheduling policy of the process",
-            ProcessField::ProcComm => "comm string of the process from /proc/[pid]/comm",
-            ProcessField::ProcExe => "Basename of exe of the process from /proc/[pid]/exe",
-            ProcessField::Cwd => "The current working directory of the process",
+            Self::Elapsed => "Time since the process was started",
+            Self::SchedulerPolicy => "Current scheduling policy of the process",
+            Self::ProcComm => "comm string of the process from /proc/[pid]/comm",
+            Self::ProcExe => "Basename of exe of the process from /proc/[pid]/exe",
+            Self::Cwd => "The current working directory of the process",
 
             // Linux-specific fields
             #[cfg(target_os = "linux")]
-            ProcessField::Cminflt => "Children processes' minor faults",
+            Self::Cminflt => "Children processes' minor faults",
             #[cfg(target_os = "linux")]
-            ProcessField::Cmajflt => "Children processes' major faults",
+            Self::Cmajflt => "Children processes' major faults",
             #[cfg(target_os = "linux")]
-            ProcessField::Utime => "User CPU time - time the process spent executing in user mode",
+            Self::Utime => "User CPU time - time the process spent executing in user mode",
             #[cfg(target_os = "linux")]
-            ProcessField::Stime => {
+            Self::Stime => {
                 "System CPU time - time the kernel spent running system calls for this process"
             }
             #[cfg(target_os = "linux")]
-            ProcessField::Cutime => "Children processes' user CPU time",
+            Self::Cutime => "Children processes' user CPU time",
             #[cfg(target_os = "linux")]
-            ProcessField::Cstime => "Children processes' system CPU time",
+            Self::Cstime => "Children processes' system CPU time",
             #[cfg(target_os = "linux")]
-            ProcessField::MShare => "Size of the process's shared pages",
+            Self::MShare => "Size of the process's shared pages",
             #[cfg(target_os = "linux")]
-            ProcessField::MText => "Size of the .text segment of the process (CODE)",
+            Self::MText => "Size of the .text segment of the process (CODE)",
             #[cfg(target_os = "linux")]
-            ProcessField::MData => {
-                "Size of the .data segment plus stack usage of the process (DATA)"
-            }
+            Self::MData => "Size of the .data segment plus stack usage of the process (DATA)",
             #[cfg(target_os = "linux")]
-            ProcessField::MLib => "The library size of the process (calculated from memory maps)",
+            Self::MLib => "The library size of the process (calculated from memory maps)",
             #[cfg(target_os = "linux")]
-            ProcessField::Rchar => "Number of bytes the process has read",
+            Self::Rchar => "Number of bytes the process has read",
             #[cfg(target_os = "linux")]
-            ProcessField::Wchar => "Number of bytes the process has written",
+            Self::Wchar => "Number of bytes the process has written",
             #[cfg(target_os = "linux")]
-            ProcessField::Syscr => "Number of read(2) syscalls for the process",
+            Self::Syscr => "Number of read(2) syscalls for the process",
             #[cfg(target_os = "linux")]
-            ProcessField::Syscw => "Number of write(2) syscalls for the process",
+            Self::Syscw => "Number of write(2) syscalls for the process",
             #[cfg(target_os = "linux")]
-            ProcessField::Rbytes => "Bytes of read(2) I/O for the process",
+            Self::Rbytes => "Bytes of read(2) I/O for the process",
             #[cfg(target_os = "linux")]
-            ProcessField::Wbytes => "Bytes of write(2) I/O for the process",
+            Self::Wbytes => "Bytes of write(2) I/O for the process",
             #[cfg(target_os = "linux")]
-            ProcessField::Cnclwb => "Bytes of cancelled write(2) I/O",
+            Self::Cnclwb => "Bytes of cancelled write(2) I/O",
             #[cfg(target_os = "linux")]
-            ProcessField::IOReadRate => {
-                "The I/O rate of read(2) in bytes per second for the process"
-            }
+            Self::IOReadRate => "The I/O rate of read(2) in bytes per second for the process",
             #[cfg(target_os = "linux")]
-            ProcessField::IOWriteRate => {
-                "The I/O rate of write(2) in bytes per second for the process"
-            }
+            Self::IOWriteRate => "The I/O rate of write(2) in bytes per second for the process",
             #[cfg(target_os = "linux")]
-            ProcessField::IORate => "Total I/O rate in bytes per second",
+            Self::IORate => "Total I/O rate in bytes per second",
             #[cfg(target_os = "linux")]
-            ProcessField::CGroup => "Which cgroup the process is in",
+            Self::CGroup => "Which cgroup the process is in",
             #[cfg(target_os = "linux")]
-            ProcessField::Oom => "OOM (Out-of-Memory) killer score",
+            Self::Oom => "OOM (Out-of-Memory) killer score",
             #[cfg(target_os = "linux")]
-            ProcessField::IOPriority => "I/O priority",
+            Self::IOPriority => "I/O priority",
             #[cfg(target_os = "linux")]
-            ProcessField::PercentCpuDelay => "CPU delay %",
+            Self::PercentCpuDelay => "CPU delay %",
             #[cfg(target_os = "linux")]
-            ProcessField::PercentIODelay => "Block I/O delay %",
+            Self::PercentIODelay => "Block I/O delay %",
             #[cfg(target_os = "linux")]
-            ProcessField::PercentSwapDelay => "Swapin delay %",
+            Self::PercentSwapDelay => "Swapin delay %",
             #[cfg(target_os = "linux")]
-            ProcessField::MPss => {
+            Self::MPss => {
                 "proportional set size, same as M_RESIDENT but each page is divided by the number of processes sharing it"
             }
             #[cfg(target_os = "linux")]
-            ProcessField::MSwap => "Size of the process's swapped pages",
+            Self::MSwap => "Size of the process's swapped pages",
             #[cfg(target_os = "linux")]
-            ProcessField::MPsswp => {
+            Self::MPsswp => {
                 "shows proportional swap share of this mapping, unlike \"Swap\", this does not take into account swapped out page of underlying shmem objects"
             }
             #[cfg(target_os = "linux")]
-            ProcessField::Ctxt => {
+            Self::Ctxt => {
                 "Context switches (incremental sum of voluntary_ctxt_switches and nonvoluntary_ctxt_switches)"
             }
             #[cfg(target_os = "linux")]
-            ProcessField::SecAttr => "Security attribute of the process (e.g. SELinux or AppArmor)",
+            Self::SecAttr => "Security attribute of the process (e.g. SELinux or AppArmor)",
             #[cfg(target_os = "linux")]
-            ProcessField::AutogroupId => "The autogroup identifier of the process",
+            Self::AutogroupId => "The autogroup identifier of the process",
             #[cfg(target_os = "linux")]
-            ProcessField::AutogroupNice => {
+            Self::AutogroupNice => {
                 "Nice value (the higher the value, the more other processes take priority) associated with the process autogroup"
             }
             #[cfg(target_os = "linux")]
-            ProcessField::CCGroup => "Which cgroup the process is in (condensed to essentials)",
+            Self::CCGroup => "Which cgroup the process is in (condensed to essentials)",
             #[cfg(target_os = "linux")]
-            ProcessField::Container => {
-                "Name of the container the process is in (guessed by heuristics)"
-            }
+            Self::Container => "Name of the container the process is in (guessed by heuristics)",
             #[cfg(target_os = "linux")]
-            ProcessField::MPriv => {
+            Self::MPriv => {
                 "The private memory size of the process - resident set size minus shared memory"
             }
             #[cfg(target_os = "linux")]
-            ProcessField::GpuTime => "Total GPU time",
+            Self::GpuTime => "Total GPU time",
             #[cfg(target_os = "linux")]
-            ProcessField::GpuPercent => {
-                "Percentage of the GPU time the process used in the last sampling"
-            }
+            Self::GpuPercent => "Percentage of the GPU time the process used in the last sampling",
             #[cfg(target_os = "linux")]
-            ProcessField::IsContainer => "Whether the process is running inside a child container",
+            Self::IsContainer => "Whether the process is running inside a child container",
 
             // macOS-specific fields
             #[cfg(target_os = "macos")]
-            ProcessField::Translated => "Translation info (T translated, N native)",
+            Self::Translated => "Translation info (T translated, N native)",
         }
     }
 
@@ -778,62 +764,60 @@ impl ProcessField {
     pub fn flags(self) -> ScanFlags {
         match self {
             // IO fields require reading /proc/[pid]/io
-            ProcessField::Rchar
-            | ProcessField::Wchar
-            | ProcessField::Syscr
-            | ProcessField::Syscw
-            | ProcessField::Rbytes
-            | ProcessField::Wbytes
-            | ProcessField::Cnclwb
-            | ProcessField::IOReadRate
-            | ProcessField::IOWriteRate
-            | ProcessField::IORate => ScanFlags::IO,
+            Self::Rchar
+            | Self::Wchar
+            | Self::Syscr
+            | Self::Syscw
+            | Self::Rbytes
+            | Self::Wbytes
+            | Self::Cnclwb
+            | Self::IOReadRate
+            | Self::IOWriteRate
+            | Self::IORate => ScanFlags::IO,
 
             // CWD field requires reading /proc/[pid]/cwd
-            ProcessField::Cwd => ScanFlags::CWD,
+            Self::Cwd => ScanFlags::CWD,
 
             // Scheduler policy requires sched_getscheduler syscall
-            ProcessField::SchedulerPolicy => ScanFlags::SCHED_POLICY,
+            Self::SchedulerPolicy => ScanFlags::SCHED_POLICY,
 
             // IO Priority requires ioprio_get syscall
-            ProcessField::IOPriority => ScanFlags::IO_PRIORITY,
+            Self::IOPriority => ScanFlags::IO_PRIORITY,
 
             // CGroup fields require reading /proc/[pid]/cgroup
-            ProcessField::CGroup | ProcessField::CCGroup | ProcessField::Container => {
-                ScanFlags::CGROUP
-            }
+            Self::CGroup | Self::CCGroup | Self::Container => ScanFlags::CGROUP,
 
             // OOM score requires reading /proc/[pid]/oom_score
-            ProcessField::Oom => ScanFlags::OOM,
+            Self::Oom => ScanFlags::OOM,
 
             // Delay accounting fields require netlink
-            ProcessField::PercentCpuDelay
-            | ProcessField::PercentIODelay
-            | ProcessField::PercentSwapDelay => ScanFlags::DELAY_ACCT,
+            Self::PercentCpuDelay | Self::PercentIODelay | Self::PercentSwapDelay => {
+                ScanFlags::DELAY_ACCT
+            }
 
             // SMAPS fields require reading /proc/[pid]/smaps_rollup
-            ProcessField::MPss | ProcessField::MSwap | ProcessField::MPsswp => ScanFlags::SMAPS,
+            Self::MPss | Self::MSwap | Self::MPsswp => ScanFlags::SMAPS,
 
             // Context switches require reading /proc/[pid]/status
-            ProcessField::Ctxt => ScanFlags::CTXT,
+            Self::Ctxt => ScanFlags::CTXT,
 
             // Security attributes require reading /proc/[pid]/attr/current
-            ProcessField::SecAttr => ScanFlags::SEC_ATTR,
+            Self::SecAttr => ScanFlags::SEC_ATTR,
 
             // Autogroup fields require reading /proc/[pid]/autogroup
-            ProcessField::AutogroupId | ProcessField::AutogroupNice => ScanFlags::AUTOGROUP,
+            Self::AutogroupId | Self::AutogroupNice => ScanFlags::AUTOGROUP,
 
             // LRS (library size) requires reading /proc/[pid]/maps
-            ProcessField::MLib => ScanFlags::LRS_FIX,
+            Self::MLib => ScanFlags::LRS_FIX,
 
             // Container detection uses cgroup info
-            ProcessField::IsContainer => ScanFlags::CONTAINER,
+            Self::IsContainer => ScanFlags::CONTAINER,
 
             // GPU fields require reading GPU-specific data
-            ProcessField::GpuTime | ProcessField::GpuPercent => ScanFlags::GPU,
+            Self::GpuTime | Self::GpuPercent => ScanFlags::GPU,
 
             // STATM fields require reading /proc/[pid]/statm
-            ProcessField::MShare | ProcessField::MText | ProcessField::MData => ScanFlags::STATM,
+            Self::MShare | Self::MText | Self::MData => ScanFlags::STATM,
 
             // All other fields have no special flags (cheap to read)
             _ => ScanFlags::empty(),
@@ -841,123 +825,123 @@ impl ProcessField {
     }
 
     /// Create a process field from a name string
-    pub fn from_name(name: &str) -> Option<ProcessField> {
+    pub fn from_name(name: &str) -> Option<Self> {
         let name_upper = name.to_uppercase();
         match name_upper.as_str() {
             // Common fields
-            "PID" => Some(ProcessField::Pid),
-            "COMMAND" => Some(ProcessField::Command),
-            "S" | "STATE" => Some(ProcessField::State),
-            "PPID" => Some(ProcessField::Ppid),
-            "PGRP" => Some(ProcessField::Pgrp),
-            "SID" | "SESSION" => Some(ProcessField::Session),
-            "TTY" => Some(ProcessField::Tty),
-            "TPGID" => Some(ProcessField::Tpgid),
-            "MINFLT" => Some(ProcessField::Minflt),
-            "MAJFLT" => Some(ProcessField::Majflt),
-            "PRI" | "PRIORITY" => Some(ProcessField::Priority),
-            "NI" | "NICE" => Some(ProcessField::Nice),
-            "START" | "STARTTIME" => Some(ProcessField::Starttime),
-            "CPU" | "PROCESSOR" => Some(ProcessField::Processor),
-            "VIRT" | "M_VIRT" => Some(ProcessField::MSize),
-            "RES" | "M_RESIDENT" => Some(ProcessField::MResident),
-            "UID" | "ST_UID" => Some(ProcessField::StUid),
-            "CPU%" | "PERCENT_CPU" => Some(ProcessField::PercentCpu),
-            "MEM%" | "PERCENT_MEM" => Some(ProcessField::PercentMem),
-            "USER" => Some(ProcessField::User),
-            "TIME" | "TIME+" => Some(ProcessField::Time),
-            "NLWP" => Some(ProcessField::Nlwp),
-            "TGID" => Some(ProcessField::Tgid),
-            "NCPU%" | "PERCENT_NORM_CPU" => Some(ProcessField::PercentNormCpu),
-            "ELAPSED" => Some(ProcessField::Elapsed),
-            "SCHED" | "SCHEDULERPOLICY" => Some(ProcessField::SchedulerPolicy),
-            "COMM" => Some(ProcessField::ProcComm),
-            "EXE" => Some(ProcessField::ProcExe),
-            "CWD" => Some(ProcessField::Cwd),
+            "PID" => Some(Self::Pid),
+            "COMMAND" => Some(Self::Command),
+            "S" | "STATE" => Some(Self::State),
+            "PPID" => Some(Self::Ppid),
+            "PGRP" => Some(Self::Pgrp),
+            "SID" | "SESSION" => Some(Self::Session),
+            "TTY" => Some(Self::Tty),
+            "TPGID" => Some(Self::Tpgid),
+            "MINFLT" => Some(Self::Minflt),
+            "MAJFLT" => Some(Self::Majflt),
+            "PRI" | "PRIORITY" => Some(Self::Priority),
+            "NI" | "NICE" => Some(Self::Nice),
+            "START" | "STARTTIME" => Some(Self::Starttime),
+            "CPU" | "PROCESSOR" => Some(Self::Processor),
+            "VIRT" | "M_VIRT" => Some(Self::MSize),
+            "RES" | "M_RESIDENT" => Some(Self::MResident),
+            "UID" | "ST_UID" => Some(Self::StUid),
+            "CPU%" | "PERCENT_CPU" => Some(Self::PercentCpu),
+            "MEM%" | "PERCENT_MEM" => Some(Self::PercentMem),
+            "USER" => Some(Self::User),
+            "TIME" | "TIME+" => Some(Self::Time),
+            "NLWP" => Some(Self::Nlwp),
+            "TGID" => Some(Self::Tgid),
+            "NCPU%" | "PERCENT_NORM_CPU" => Some(Self::PercentNormCpu),
+            "ELAPSED" => Some(Self::Elapsed),
+            "SCHED" | "SCHEDULERPOLICY" => Some(Self::SchedulerPolicy),
+            "COMM" => Some(Self::ProcComm),
+            "EXE" => Some(Self::ProcExe),
+            "CWD" => Some(Self::Cwd),
 
             // Linux-specific fields
             #[cfg(target_os = "linux")]
-            "CMINFLT" => Some(ProcessField::Cminflt),
+            "CMINFLT" => Some(Self::Cminflt),
             #[cfg(target_os = "linux")]
-            "CMAJFLT" => Some(ProcessField::Cmajflt),
+            "CMAJFLT" => Some(Self::Cmajflt),
             #[cfg(target_os = "linux")]
-            "UTIME" => Some(ProcessField::Utime),
+            "UTIME" => Some(Self::Utime),
             #[cfg(target_os = "linux")]
-            "STIME" => Some(ProcessField::Stime),
+            "STIME" => Some(Self::Stime),
             #[cfg(target_os = "linux")]
-            "CUTIME" => Some(ProcessField::Cutime),
+            "CUTIME" => Some(Self::Cutime),
             #[cfg(target_os = "linux")]
-            "CSTIME" => Some(ProcessField::Cstime),
+            "CSTIME" => Some(Self::Cstime),
             #[cfg(target_os = "linux")]
-            "SHR" | "M_SHARE" => Some(ProcessField::MShare),
+            "SHR" | "M_SHARE" => Some(Self::MShare),
             #[cfg(target_os = "linux")]
-            "CODE" | "M_TRS" => Some(ProcessField::MText),
+            "CODE" | "M_TRS" => Some(Self::MText),
             #[cfg(target_os = "linux")]
-            "DATA" | "M_DRS" => Some(ProcessField::MData),
+            "DATA" | "M_DRS" => Some(Self::MData),
             #[cfg(target_os = "linux")]
-            "LIB" | "M_LRS" => Some(ProcessField::MLib),
+            "LIB" | "M_LRS" => Some(Self::MLib),
             #[cfg(target_os = "linux")]
-            "RCHAR" => Some(ProcessField::Rchar),
+            "RCHAR" => Some(Self::Rchar),
             #[cfg(target_os = "linux")]
-            "WCHAR" => Some(ProcessField::Wchar),
+            "WCHAR" => Some(Self::Wchar),
             #[cfg(target_os = "linux")]
-            "SYSCR" | "READ_SYSC" => Some(ProcessField::Syscr),
+            "SYSCR" | "READ_SYSC" => Some(Self::Syscr),
             #[cfg(target_os = "linux")]
-            "SYSCW" | "WRITE_SYSC" => Some(ProcessField::Syscw),
+            "SYSCW" | "WRITE_SYSC" => Some(Self::Syscw),
             #[cfg(target_os = "linux")]
-            "RBYTES" | "IO_R" => Some(ProcessField::Rbytes),
+            "RBYTES" | "IO_R" => Some(Self::Rbytes),
             #[cfg(target_os = "linux")]
-            "WBYTES" | "IO_W" => Some(ProcessField::Wbytes),
+            "WBYTES" | "IO_W" => Some(Self::Wbytes),
             #[cfg(target_os = "linux")]
-            "CNCLWB" | "IO_C" => Some(ProcessField::Cnclwb),
+            "CNCLWB" | "IO_C" => Some(Self::Cnclwb),
             #[cfg(target_os = "linux")]
-            "IO_READ_RATE" | "DISK_READ" => Some(ProcessField::IOReadRate),
+            "IO_READ_RATE" | "DISK_READ" => Some(Self::IOReadRate),
             #[cfg(target_os = "linux")]
-            "IO_WRITE_RATE" | "DISK_WRITE" => Some(ProcessField::IOWriteRate),
+            "IO_WRITE_RATE" | "DISK_WRITE" => Some(Self::IOWriteRate),
             #[cfg(target_os = "linux")]
-            "IO_RATE" | "DISK_R/W" => Some(ProcessField::IORate),
+            "IO_RATE" | "DISK_R/W" => Some(Self::IORate),
             #[cfg(target_os = "linux")]
-            "CGROUP" => Some(ProcessField::CGroup),
+            "CGROUP" => Some(Self::CGroup),
             #[cfg(target_os = "linux")]
-            "OOM" => Some(ProcessField::Oom),
+            "OOM" => Some(Self::Oom),
             #[cfg(target_os = "linux")]
-            "IO" | "IO_PRIORITY" => Some(ProcessField::IOPriority),
+            "IO" | "IO_PRIORITY" => Some(Self::IOPriority),
             #[cfg(target_os = "linux")]
-            "CPUD%" | "PERCENT_CPU_DELAY" => Some(ProcessField::PercentCpuDelay),
+            "CPUD%" | "PERCENT_CPU_DELAY" => Some(Self::PercentCpuDelay),
             #[cfg(target_os = "linux")]
-            "IOD%" | "PERCENT_IO_DELAY" => Some(ProcessField::PercentIODelay),
+            "IOD%" | "PERCENT_IO_DELAY" => Some(Self::PercentIODelay),
             #[cfg(target_os = "linux")]
-            "SWPD%" | "PERCENT_SWAP_DELAY" => Some(ProcessField::PercentSwapDelay),
+            "SWPD%" | "PERCENT_SWAP_DELAY" => Some(Self::PercentSwapDelay),
             #[cfg(target_os = "linux")]
-            "PSS" | "M_PSS" => Some(ProcessField::MPss),
+            "PSS" | "M_PSS" => Some(Self::MPss),
             #[cfg(target_os = "linux")]
-            "SWAP" | "M_SWAP" => Some(ProcessField::MSwap),
+            "SWAP" | "M_SWAP" => Some(Self::MSwap),
             #[cfg(target_os = "linux")]
-            "PSSWP" | "M_PSSWP" => Some(ProcessField::MPsswp),
+            "PSSWP" | "M_PSSWP" => Some(Self::MPsswp),
             #[cfg(target_os = "linux")]
-            "CTXT" => Some(ProcessField::Ctxt),
+            "CTXT" => Some(Self::Ctxt),
             #[cfg(target_os = "linux")]
-            "SECATTR" => Some(ProcessField::SecAttr),
+            "SECATTR" => Some(Self::SecAttr),
             #[cfg(target_os = "linux")]
-            "AGRP" | "AUTOGROUP_ID" => Some(ProcessField::AutogroupId),
+            "AGRP" | "AUTOGROUP_ID" => Some(Self::AutogroupId),
             #[cfg(target_os = "linux")]
-            "ANI" | "AUTOGROUP_NICE" => Some(ProcessField::AutogroupNice),
+            "ANI" | "AUTOGROUP_NICE" => Some(Self::AutogroupNice),
             #[cfg(target_os = "linux")]
-            "CCGROUP" => Some(ProcessField::CCGroup),
+            "CCGROUP" => Some(Self::CCGroup),
             #[cfg(target_os = "linux")]
-            "CONTAINER" => Some(ProcessField::Container),
+            "CONTAINER" => Some(Self::Container),
             #[cfg(target_os = "linux")]
-            "PRIV" | "M_PRIV" => Some(ProcessField::MPriv),
+            "PRIV" | "M_PRIV" => Some(Self::MPriv),
             #[cfg(target_os = "linux")]
-            "GPU_TIME" => Some(ProcessField::GpuTime),
+            "GPU_TIME" => Some(Self::GpuTime),
             #[cfg(target_os = "linux")]
-            "GPU%" | "GPU_PERCENT" => Some(ProcessField::GpuPercent),
+            "GPU%" | "GPU_PERCENT" => Some(Self::GpuPercent),
             #[cfg(target_os = "linux")]
-            "CONT" | "ISCONTAINER" => Some(ProcessField::IsContainer),
+            "CONT" | "ISCONTAINER" => Some(Self::IsContainer),
 
             // macOS-specific fields
             #[cfg(target_os = "macos")]
-            "T" | "TRANSLATED" => Some(ProcessField::Translated),
+            "T" | "TRANSLATED" => Some(Self::Translated),
 
             _ => None,
         }
@@ -967,49 +951,49 @@ impl ProcessField {
     pub fn default_sort_desc(self) -> bool {
         match self {
             // Common fields that sort descending
-            ProcessField::PercentCpu
-            | ProcessField::PercentMem
-            | ProcessField::MSize
-            | ProcessField::MResident
-            | ProcessField::Time
-            | ProcessField::Minflt
-            | ProcessField::Majflt
-            | ProcessField::Nlwp
-            | ProcessField::PercentNormCpu => true,
+            Self::PercentCpu
+            | Self::PercentMem
+            | Self::MSize
+            | Self::MResident
+            | Self::Time
+            | Self::Minflt
+            | Self::Majflt
+            | Self::Nlwp
+            | Self::PercentNormCpu => true,
 
             // Linux-specific fields that sort descending
             #[cfg(target_os = "linux")]
-            ProcessField::Cminflt
-            | ProcessField::Cmajflt
-            | ProcessField::Utime
-            | ProcessField::Stime
-            | ProcessField::Cutime
-            | ProcessField::Cstime
-            | ProcessField::MShare
-            | ProcessField::MText
-            | ProcessField::MData
-            | ProcessField::MLib
-            | ProcessField::Rchar
-            | ProcessField::Wchar
-            | ProcessField::Syscr
-            | ProcessField::Syscw
-            | ProcessField::Rbytes
-            | ProcessField::Wbytes
-            | ProcessField::Cnclwb
-            | ProcessField::IOReadRate
-            | ProcessField::IOWriteRate
-            | ProcessField::IORate
-            | ProcessField::Oom
-            | ProcessField::PercentCpuDelay
-            | ProcessField::PercentIODelay
-            | ProcessField::PercentSwapDelay
-            | ProcessField::MPss
-            | ProcessField::MSwap
-            | ProcessField::MPsswp
-            | ProcessField::Ctxt
-            | ProcessField::MPriv
-            | ProcessField::GpuTime
-            | ProcessField::GpuPercent => true,
+            Self::Cminflt
+            | Self::Cmajflt
+            | Self::Utime
+            | Self::Stime
+            | Self::Cutime
+            | Self::Cstime
+            | Self::MShare
+            | Self::MText
+            | Self::MData
+            | Self::MLib
+            | Self::Rchar
+            | Self::Wchar
+            | Self::Syscr
+            | Self::Syscw
+            | Self::Rbytes
+            | Self::Wbytes
+            | Self::Cnclwb
+            | Self::IOReadRate
+            | Self::IOWriteRate
+            | Self::IORate
+            | Self::Oom
+            | Self::PercentCpuDelay
+            | Self::PercentIODelay
+            | Self::PercentSwapDelay
+            | Self::MPss
+            | Self::MSwap
+            | Self::MPsswp
+            | Self::Ctxt
+            | Self::MPriv
+            | Self::GpuTime
+            | Self::GpuPercent => true,
 
             _ => false,
         }
@@ -1019,131 +1003,126 @@ impl ProcessField {
     pub fn is_pid_column(self) -> bool {
         matches!(
             self,
-            ProcessField::Pid
-                | ProcessField::Ppid
-                | ProcessField::Pgrp
-                | ProcessField::Session
-                | ProcessField::Tpgid
-                | ProcessField::Tgid
+            Self::Pid | Self::Ppid | Self::Pgrp | Self::Session | Self::Tpgid | Self::Tgid
         )
     }
 
     /// Create a ProcessField from its numeric ID (matches C htop field IDs)
-    pub fn from_id(id: u32) -> Option<ProcessField> {
+    pub fn from_id(id: u32) -> Option<Self> {
         match id {
             // Common fields
-            1 => Some(ProcessField::Command),
-            2 => Some(ProcessField::State),
-            3 => Some(ProcessField::Ppid),
-            4 => Some(ProcessField::Pgrp),
-            5 => Some(ProcessField::Session),
-            6 => Some(ProcessField::Tty),
-            7 => Some(ProcessField::Tpgid),
-            9 => Some(ProcessField::Minflt),
-            10 => Some(ProcessField::Majflt),
-            18 => Some(ProcessField::Priority),
-            19 => Some(ProcessField::Nice),
-            21 => Some(ProcessField::Starttime),
-            38 => Some(ProcessField::Processor),
-            39 => Some(ProcessField::MSize),
-            40 => Some(ProcessField::MResident),
-            46 => Some(ProcessField::StUid),
-            47 => Some(ProcessField::PercentCpu),
-            48 => Some(ProcessField::PercentMem),
-            49 => Some(ProcessField::User),
-            50 => Some(ProcessField::Time),
-            51 => Some(ProcessField::Nlwp),
-            52 => Some(ProcessField::Tgid),
-            53 => Some(ProcessField::PercentNormCpu),
-            54 => Some(ProcessField::Elapsed),
-            55 => Some(ProcessField::SchedulerPolicy),
-            124 => Some(ProcessField::ProcComm),
-            125 => Some(ProcessField::ProcExe),
-            126 => Some(ProcessField::Cwd),
+            1 => Some(Self::Command),
+            2 => Some(Self::State),
+            3 => Some(Self::Ppid),
+            4 => Some(Self::Pgrp),
+            5 => Some(Self::Session),
+            6 => Some(Self::Tty),
+            7 => Some(Self::Tpgid),
+            9 => Some(Self::Minflt),
+            10 => Some(Self::Majflt),
+            18 => Some(Self::Priority),
+            19 => Some(Self::Nice),
+            21 => Some(Self::Starttime),
+            38 => Some(Self::Processor),
+            39 => Some(Self::MSize),
+            40 => Some(Self::MResident),
+            46 => Some(Self::StUid),
+            47 => Some(Self::PercentCpu),
+            48 => Some(Self::PercentMem),
+            49 => Some(Self::User),
+            50 => Some(Self::Time),
+            51 => Some(Self::Nlwp),
+            52 => Some(Self::Tgid),
+            53 => Some(Self::PercentNormCpu),
+            54 => Some(Self::Elapsed),
+            55 => Some(Self::SchedulerPolicy),
+            124 => Some(Self::ProcComm),
+            125 => Some(Self::ProcExe),
+            126 => Some(Self::Cwd),
 
             // Linux-specific fields
             #[cfg(target_os = "linux")]
-            11 => Some(ProcessField::Cminflt),
+            11 => Some(Self::Cminflt),
             #[cfg(target_os = "linux")]
-            13 => Some(ProcessField::Cmajflt),
+            13 => Some(Self::Cmajflt),
             #[cfg(target_os = "linux")]
-            14 => Some(ProcessField::Utime),
+            14 => Some(Self::Utime),
             #[cfg(target_os = "linux")]
-            15 => Some(ProcessField::Stime),
+            15 => Some(Self::Stime),
             #[cfg(target_os = "linux")]
-            16 => Some(ProcessField::Cutime),
+            16 => Some(Self::Cutime),
             #[cfg(target_os = "linux")]
-            17 => Some(ProcessField::Cstime),
+            17 => Some(Self::Cstime),
             #[cfg(target_os = "linux")]
-            41 => Some(ProcessField::MShare),
+            41 => Some(Self::MShare),
             #[cfg(target_os = "linux")]
-            42 => Some(ProcessField::MText),
+            42 => Some(Self::MText),
             #[cfg(target_os = "linux")]
-            43 => Some(ProcessField::MData),
+            43 => Some(Self::MData),
             #[cfg(target_os = "linux")]
-            44 => Some(ProcessField::MLib),
+            44 => Some(Self::MLib),
             #[cfg(target_os = "linux")]
-            103 => Some(ProcessField::Rchar),
+            103 => Some(Self::Rchar),
             #[cfg(target_os = "linux")]
-            104 => Some(ProcessField::Wchar),
+            104 => Some(Self::Wchar),
             #[cfg(target_os = "linux")]
-            105 => Some(ProcessField::Syscr),
+            105 => Some(Self::Syscr),
             #[cfg(target_os = "linux")]
-            106 => Some(ProcessField::Syscw),
+            106 => Some(Self::Syscw),
             #[cfg(target_os = "linux")]
-            107 => Some(ProcessField::Rbytes),
+            107 => Some(Self::Rbytes),
             #[cfg(target_os = "linux")]
-            108 => Some(ProcessField::Wbytes),
+            108 => Some(Self::Wbytes),
             #[cfg(target_os = "linux")]
-            109 => Some(ProcessField::Cnclwb),
+            109 => Some(Self::Cnclwb),
             #[cfg(target_os = "linux")]
-            110 => Some(ProcessField::IOReadRate),
+            110 => Some(Self::IOReadRate),
             #[cfg(target_os = "linux")]
-            111 => Some(ProcessField::IOWriteRate),
+            111 => Some(Self::IOWriteRate),
             #[cfg(target_os = "linux")]
-            112 => Some(ProcessField::IORate),
+            112 => Some(Self::IORate),
             #[cfg(target_os = "linux")]
-            113 => Some(ProcessField::CGroup),
+            113 => Some(Self::CGroup),
             #[cfg(target_os = "linux")]
-            114 => Some(ProcessField::Oom),
+            114 => Some(Self::Oom),
             #[cfg(target_os = "linux")]
-            115 => Some(ProcessField::IOPriority),
+            115 => Some(Self::IOPriority),
             #[cfg(target_os = "linux")]
-            116 => Some(ProcessField::PercentCpuDelay),
+            116 => Some(Self::PercentCpuDelay),
             #[cfg(target_os = "linux")]
-            117 => Some(ProcessField::PercentIODelay),
+            117 => Some(Self::PercentIODelay),
             #[cfg(target_os = "linux")]
-            118 => Some(ProcessField::PercentSwapDelay),
+            118 => Some(Self::PercentSwapDelay),
             #[cfg(target_os = "linux")]
-            119 => Some(ProcessField::MPss),
+            119 => Some(Self::MPss),
             #[cfg(target_os = "linux")]
-            120 => Some(ProcessField::MSwap),
+            120 => Some(Self::MSwap),
             #[cfg(target_os = "linux")]
-            121 => Some(ProcessField::MPsswp),
+            121 => Some(Self::MPsswp),
             #[cfg(target_os = "linux")]
-            122 => Some(ProcessField::Ctxt),
+            122 => Some(Self::Ctxt),
             #[cfg(target_os = "linux")]
-            123 => Some(ProcessField::SecAttr),
+            123 => Some(Self::SecAttr),
             #[cfg(target_os = "linux")]
-            127 => Some(ProcessField::AutogroupId),
+            127 => Some(Self::AutogroupId),
             #[cfg(target_os = "linux")]
-            128 => Some(ProcessField::AutogroupNice),
+            128 => Some(Self::AutogroupNice),
             #[cfg(target_os = "linux")]
-            129 => Some(ProcessField::CCGroup),
+            129 => Some(Self::CCGroup),
             #[cfg(target_os = "linux")]
-            130 => Some(ProcessField::Container),
+            130 => Some(Self::Container),
             #[cfg(target_os = "linux")]
-            131 => Some(ProcessField::MPriv),
+            131 => Some(Self::MPriv),
             #[cfg(target_os = "linux")]
-            132 => Some(ProcessField::GpuTime),
+            132 => Some(Self::GpuTime),
             #[cfg(target_os = "linux")]
-            133 => Some(ProcessField::GpuPercent),
+            133 => Some(Self::GpuPercent),
             #[cfg(target_os = "linux")]
-            134 => Some(ProcessField::IsContainer),
+            134 => Some(Self::IsContainer),
 
             // macOS-specific fields
             #[cfg(target_os = "macos")]
-            100 => Some(ProcessField::Translated),
+            100 => Some(Self::Translated),
 
             _ => None,
         }
@@ -1153,130 +1132,130 @@ impl ProcessField {
     pub fn to_id(self) -> u32 {
         match self {
             // Common fields
-            ProcessField::Pid => 0, // 0 is special (terminator)
-            ProcessField::Command => 1,
-            ProcessField::State => 2,
-            ProcessField::Ppid => 3,
-            ProcessField::Pgrp => 4,
-            ProcessField::Session => 5,
-            ProcessField::Tty => 6,
-            ProcessField::Tpgid => 7,
-            ProcessField::Minflt => 9,
-            ProcessField::Majflt => 10,
-            ProcessField::Priority => 18,
-            ProcessField::Nice => 19,
-            ProcessField::Starttime => 21,
-            ProcessField::Processor => 38,
-            ProcessField::MSize => 39,
-            ProcessField::MResident => 40,
-            ProcessField::StUid => 46,
-            ProcessField::PercentCpu => 47,
-            ProcessField::PercentMem => 48,
-            ProcessField::User => 49,
-            ProcessField::Time => 50,
-            ProcessField::Nlwp => 51,
-            ProcessField::Tgid => 52,
-            ProcessField::PercentNormCpu => 53,
-            ProcessField::Elapsed => 54,
-            ProcessField::SchedulerPolicy => 55,
-            ProcessField::ProcComm => 124,
-            ProcessField::ProcExe => 125,
-            ProcessField::Cwd => 126,
+            Self::Pid => 0, // 0 is special (terminator)
+            Self::Command => 1,
+            Self::State => 2,
+            Self::Ppid => 3,
+            Self::Pgrp => 4,
+            Self::Session => 5,
+            Self::Tty => 6,
+            Self::Tpgid => 7,
+            Self::Minflt => 9,
+            Self::Majflt => 10,
+            Self::Priority => 18,
+            Self::Nice => 19,
+            Self::Starttime => 21,
+            Self::Processor => 38,
+            Self::MSize => 39,
+            Self::MResident => 40,
+            Self::StUid => 46,
+            Self::PercentCpu => 47,
+            Self::PercentMem => 48,
+            Self::User => 49,
+            Self::Time => 50,
+            Self::Nlwp => 51,
+            Self::Tgid => 52,
+            Self::PercentNormCpu => 53,
+            Self::Elapsed => 54,
+            Self::SchedulerPolicy => 55,
+            Self::ProcComm => 124,
+            Self::ProcExe => 125,
+            Self::Cwd => 126,
 
             // Linux-specific fields
             #[cfg(target_os = "linux")]
-            ProcessField::Cminflt => 11,
+            Self::Cminflt => 11,
             #[cfg(target_os = "linux")]
-            ProcessField::Cmajflt => 13,
+            Self::Cmajflt => 13,
             #[cfg(target_os = "linux")]
-            ProcessField::Utime => 14,
+            Self::Utime => 14,
             #[cfg(target_os = "linux")]
-            ProcessField::Stime => 15,
+            Self::Stime => 15,
             #[cfg(target_os = "linux")]
-            ProcessField::Cutime => 16,
+            Self::Cutime => 16,
             #[cfg(target_os = "linux")]
-            ProcessField::Cstime => 17,
+            Self::Cstime => 17,
             #[cfg(target_os = "linux")]
-            ProcessField::MShare => 41,
+            Self::MShare => 41,
             #[cfg(target_os = "linux")]
-            ProcessField::MText => 42,
+            Self::MText => 42,
             #[cfg(target_os = "linux")]
-            ProcessField::MData => 43,
+            Self::MData => 43,
             #[cfg(target_os = "linux")]
-            ProcessField::MLib => 44,
+            Self::MLib => 44,
             #[cfg(target_os = "linux")]
-            ProcessField::Rchar => 103,
+            Self::Rchar => 103,
             #[cfg(target_os = "linux")]
-            ProcessField::Wchar => 104,
+            Self::Wchar => 104,
             #[cfg(target_os = "linux")]
-            ProcessField::Syscr => 105,
+            Self::Syscr => 105,
             #[cfg(target_os = "linux")]
-            ProcessField::Syscw => 106,
+            Self::Syscw => 106,
             #[cfg(target_os = "linux")]
-            ProcessField::Rbytes => 107,
+            Self::Rbytes => 107,
             #[cfg(target_os = "linux")]
-            ProcessField::Wbytes => 108,
+            Self::Wbytes => 108,
             #[cfg(target_os = "linux")]
-            ProcessField::Cnclwb => 109,
+            Self::Cnclwb => 109,
             #[cfg(target_os = "linux")]
-            ProcessField::IOReadRate => 110,
+            Self::IOReadRate => 110,
             #[cfg(target_os = "linux")]
-            ProcessField::IOWriteRate => 111,
+            Self::IOWriteRate => 111,
             #[cfg(target_os = "linux")]
-            ProcessField::IORate => 112,
+            Self::IORate => 112,
             #[cfg(target_os = "linux")]
-            ProcessField::CGroup => 113,
+            Self::CGroup => 113,
             #[cfg(target_os = "linux")]
-            ProcessField::Oom => 114,
+            Self::Oom => 114,
             #[cfg(target_os = "linux")]
-            ProcessField::IOPriority => 115,
+            Self::IOPriority => 115,
             #[cfg(target_os = "linux")]
-            ProcessField::PercentCpuDelay => 116,
+            Self::PercentCpuDelay => 116,
             #[cfg(target_os = "linux")]
-            ProcessField::PercentIODelay => 117,
+            Self::PercentIODelay => 117,
             #[cfg(target_os = "linux")]
-            ProcessField::PercentSwapDelay => 118,
+            Self::PercentSwapDelay => 118,
             #[cfg(target_os = "linux")]
-            ProcessField::MPss => 119,
+            Self::MPss => 119,
             #[cfg(target_os = "linux")]
-            ProcessField::MSwap => 120,
+            Self::MSwap => 120,
             #[cfg(target_os = "linux")]
-            ProcessField::MPsswp => 121,
+            Self::MPsswp => 121,
             #[cfg(target_os = "linux")]
-            ProcessField::Ctxt => 122,
+            Self::Ctxt => 122,
             #[cfg(target_os = "linux")]
-            ProcessField::SecAttr => 123,
+            Self::SecAttr => 123,
             #[cfg(target_os = "linux")]
-            ProcessField::AutogroupId => 127,
+            Self::AutogroupId => 127,
             #[cfg(target_os = "linux")]
-            ProcessField::AutogroupNice => 128,
+            Self::AutogroupNice => 128,
             #[cfg(target_os = "linux")]
-            ProcessField::CCGroup => 129,
+            Self::CCGroup => 129,
             #[cfg(target_os = "linux")]
-            ProcessField::Container => 130,
+            Self::Container => 130,
             #[cfg(target_os = "linux")]
-            ProcessField::MPriv => 131,
+            Self::MPriv => 131,
             #[cfg(target_os = "linux")]
-            ProcessField::GpuTime => 132,
+            Self::GpuTime => 132,
             #[cfg(target_os = "linux")]
-            ProcessField::GpuPercent => 133,
+            Self::GpuPercent => 133,
             #[cfg(target_os = "linux")]
-            ProcessField::IsContainer => 134,
+            Self::IsContainer => 134,
 
             // macOS-specific fields
             #[cfg(target_os = "macos")]
-            ProcessField::Translated => 100,
+            Self::Translated => 100,
         }
     }
 }
 
 /// Command line highlight flags - matches C htop's CMDLINE_HIGHLIGHT_FLAG_* constants
 pub mod highlight_flags {
-    pub const SEPARATOR: u32 = 0x00000001;
-    pub const BASENAME: u32 = 0x00000002;
-    pub const COMM: u32 = 0x00000004;
-    pub const DELETED: u32 = 0x00000008;
-    pub const PREFIXDIR: u32 = 0x00000010;
+    pub const SEPARATOR: u32 = 0x0000_0001;
+    pub const BASENAME: u32 = 0x0000_0002;
+    pub const COMM: u32 = 0x0000_0004;
+    pub const DELETED: u32 = 0x0000_0008;
+    pub const PREFIXDIR: u32 = 0x0000_0010;
 }
 
 /// Command line highlight information
@@ -1460,7 +1439,7 @@ pub struct Process {
 impl Process {
     /// Create a new process with the given PID
     pub fn new(pid: i32) -> Self {
-        Process {
+        Self {
             pid,
             ppid: 0,
             tgid: pid, // Default to pid (main process); will be updated for threads
@@ -1715,7 +1694,7 @@ impl Process {
     }
 
     /// Compare two processes by a specific field
-    pub fn compare_by_field(&self, other: &Process, field: ProcessField) -> Ordering {
+    pub fn compare_by_field(&self, other: &Self, field: ProcessField) -> Ordering {
         match field {
             ProcessField::Pid => self.pid.cmp(&other.pid),
             ProcessField::Ppid => self.ppid.cmp(&other.ppid),
@@ -1788,9 +1767,9 @@ impl Process {
             ProcessField::User => {
                 let user = self.user.as_deref().unwrap_or("?");
                 if user.len() > width {
-                    format!("{:.width$}", user, width = width)
+                    format!("{user:.width$}")
                 } else {
-                    format!("{:<width$}", user, width = width)
+                    format!("{user:<width$}")
                 }
             }
             ProcessField::State => format!("{}", self.state.to_char()),
@@ -1820,7 +1799,7 @@ impl Process {
     /// Format memory value with human-readable units
     pub fn format_memory(kb: i64) -> String {
         if kb < 1000 {
-            format!("{:>5}K", kb)
+            format!("{kb:>5}K")
         } else if kb < 1000 * 1024 {
             format!("{:>5.1}M", kb as f64 / 1024.0)
         } else {
@@ -1837,9 +1816,9 @@ impl Process {
         let centiseconds = hundredths % 100;
 
         if hours > 0 {
-            format!("{}:{:02}:{:02}", hours, minutes, seconds)
+            format!("{hours}:{minutes:02}:{seconds:02}")
         } else {
-            format!("{}:{:02}.{:02}", minutes, seconds, centiseconds)
+            format!("{minutes}:{seconds:02}.{centiseconds:02}")
         }
     }
 
@@ -1932,8 +1911,8 @@ impl Process {
         // Build the command string
         let mut result = String::with_capacity(
             cmdline.len()
-                + proc_comm.map(|c| c.len()).unwrap_or(0)
-                + proc_exe.map(|e| e.len()).unwrap_or(0)
+                + proc_comm.map(str::len).unwrap_or(0)
+                + proc_exe.map(str::len).unwrap_or(0)
                 + 2 * tree_separator.len()
                 + 1,
         );
@@ -2561,7 +2540,7 @@ pub struct CommandStrParams {
 
 impl Default for Process {
     fn default() -> Self {
-        Process::new(0)
+        Self::new(0)
     }
 }
 
@@ -2577,7 +2556,7 @@ pub struct ProcessList {
 
 impl ProcessList {
     pub fn new() -> Self {
-        ProcessList {
+        Self {
             processes: Vec::new(),
             by_pid: std::collections::HashMap::new(),
             tree_display_order: Vec::new(),
@@ -2649,7 +2628,7 @@ impl ProcessList {
     /// This is the order an in-place scan would have produced: existing rows
     /// stay where they are and new ones go to the end. The UI relies on it so
     /// that a deferred sort does not let rows jump while the user is navigating.
-    pub fn reorder_like(&mut self, previous: &ProcessList) {
+    pub fn reorder_like(&mut self, previous: &Self) {
         let mut slots: Vec<Option<Process>> = std::mem::take(&mut self.processes)
             .into_iter()
             .map(Some)
@@ -3408,8 +3387,7 @@ mod tests {
         for field in common_fields {
             assert!(
                 fields.contains(&field),
-                "ProcessField::all() should contain {:?}",
-                field
+                "ProcessField::all() should contain {field:?}"
             );
         }
     }
@@ -3422,8 +3400,7 @@ mod tests {
         for field in &fields {
             assert!(
                 seen.insert(field),
-                "ProcessField::all() contains duplicate: {:?}",
-                field
+                "ProcessField::all() contains duplicate: {field:?}"
             );
         }
     }
@@ -3446,8 +3423,7 @@ mod tests {
         for field in linux_fields {
             assert!(
                 fields.contains(&field),
-                "ProcessField::all() should contain Linux field {:?}",
-                field
+                "ProcessField::all() should contain Linux field {field:?}"
             );
         }
     }
@@ -3545,8 +3521,7 @@ mod tests {
             let desc = field.description();
             assert!(
                 !desc.is_empty(),
-                "ProcessField::{:?} should have a non-empty description",
-                field
+                "ProcessField::{field:?} should have a non-empty description"
             );
         }
     }
@@ -3721,9 +3696,7 @@ mod tests {
             assert_eq!(
                 recovered,
                 Some(field),
-                "ID roundtrip failed for {:?} (id={})",
-                field,
-                id
+                "ID roundtrip failed for {field:?} (id={id})"
             );
         }
     }
