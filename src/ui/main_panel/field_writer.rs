@@ -285,8 +285,7 @@ impl<'r, 'c> FieldWriter<'r, 'c> {
             ProcessField::MPsswp => self.kbytes_or_na(p.m_psswp),
             #[cfg(target_os = "linux")]
             ProcessField::MPriv => {
-                // Shared can exceed resident when read at different moments
-                self.kbytes((p.m_resident - p.m_share).max(0));
+                self.kbytes(p.m_priv());
             }
             _ => return false,
         }

@@ -817,7 +817,7 @@ impl ProcessField {
             Self::GpuTime | Self::GpuPercent => ScanFlags::GPU,
 
             // STATM fields require reading /proc/[pid]/statm
-            Self::MShare | Self::MText | Self::MData => ScanFlags::STATM,
+            Self::MShare | Self::MText | Self::MData | Self::MPriv => ScanFlags::STATM,
 
             // All other fields have no special flags (cheap to read)
             _ => ScanFlags::empty(),
@@ -1694,6 +1694,12 @@ impl Process {
     }
 
     /// Compare two processes by a specific field
+    /// Private memory in KiB: resident less shared. The two are read at
+    /// different moments, so shared can briefly exceed resident.
+    pub fn m_priv(&self) -> i64 {
+        (self.m_resident - self.m_share).max(0)
+    }
+
     pub fn compare_by_field(&self, other: &Self, field: ProcessField) -> Ordering {
         match field {
             ProcessField::Pid => self.pid.cmp(&other.pid),
@@ -1719,6 +1725,12 @@ impl Process {
             ProcessField::MResident => self.m_resident.cmp(&other.m_resident),
             #[cfg(target_os = "linux")]
             ProcessField::MShare => self.m_share.cmp(&other.m_share),
+            #[cfg(target_os = "linux")]
+            ProcessField::MText => self.m_text.cmp(&other.m_text),
+            #[cfg(target_os = "linux")]
+            ProcessField::MData => self.m_data.cmp(&other.m_data),
+            #[cfg(target_os = "linux")]
+            ProcessField::MPriv => self.m_priv().cmp(&other.m_priv()),
             ProcessField::Minflt => self.minflt.cmp(&other.minflt),
             ProcessField::Majflt => self.majflt.cmp(&other.majflt),
             ProcessField::Nlwp => self.nlwp.cmp(&other.nlwp),
