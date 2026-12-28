@@ -2035,441 +2035,218 @@ impl Process {
         }
         self.merged_command.input_hash = input_hash;
 
-        // Select thread-specific colors if this is a thread (matches C htop behavior)
-        let base_attr = if self.is_thread() {
-            params.thread_base_attr
-        } else {
-            params.base_attr
-        };
-        let comm_attr = if self.is_thread() {
-            params.thread_comm_attr
-        } else {
-            params.comm_attr
-        };
-
-        // Reset highlights
-        self.merged_command.highlights.clear();
-
         let cmdline = self.cmdline.as_deref().unwrap_or("(zombie)");
-        let proc_comm = self.comm.as_deref();
-        let proc_exe = self.exe.as_deref();
+        let capacity = cmdline.len()
+            + self.comm.as_deref().map_or(0, str::len)
+            + self.exe.as_deref().map_or(0, str::len)
+            + 2 * tree_separator.len()
+            + 1;
+        let mut builder = CommandBuilder::new(capacity, tree_separator, params.separator_attr);
+        match (
+            params.show_merged_command,
+            self.exe.as_deref(),
+            self.comm.as_deref(),
+        ) {
+            (true, Some(exe), Some(comm)) => {
+                self.build_merged_command(&mut builder, params, exe, comm)
+            }
+            _ => self.build_plain_command(&mut builder, params),
+        }
+        (
+            self.merged_command.str_value,
+            self.merged_command.highlights,
+        ) = builder.finish();
+    }
 
-        let cmdline_basename_start = self.cmdline_basename_start;
-        let cmdline_basename_len = self
-            .cmdline_basename_end
-            .saturating_sub(self.cmdline_basename_start);
-
-        let exe_basename_offset = self.exe_basename_offset;
-        let exe_basename_len = proc_exe.map(|e| e.len() - exe_basename_offset).unwrap_or(0);
-
-        // Calculate match length for stripping exe from cmdline
-        let mut match_len = if let (Some(exe), Some(cl)) = (proc_exe, self.cmdline.as_deref()) {
-            Self::match_cmdline_prefix_with_exe_suffix(
-                cl,
-                cmdline_basename_start,
-                exe,
-                exe_basename_offset,
-                exe_basename_len,
-            )
+    /// Basename and command-name colours, thread-specific for threads (as C htop)
+    fn command_attrs(&self, params: &CommandStrParams) -> (u32, u32) {
+        if self.is_thread() {
+            (params.thread_base_attr, params.thread_comm_attr)
         } else {
-            0
-        };
+            (params.base_attr, params.comm_attr)
+        }
+    }
 
-        // Build the command string
-        let mut result = String::with_capacity(
-            cmdline.len()
-                + proc_comm.map(str::len).unwrap_or(0)
-                + proc_exe.map(str::len).unwrap_or(0)
-                + 2 * tree_separator.len()
-                + 1,
-        );
-
-        // Track multi-byte character offset mismatch (separator is multi-byte but counts as 1 char for highlighting)
-        let separator_len = tree_separator.len();
-        let mut mb_mismatch: usize = 0;
-
-        // Macro-like closure to add a highlight
-        let add_highlight = |highlights: &mut Vec<CmdlineHighlight>,
-                             str_pos: usize,
-                             offset: usize,
-                             length: usize,
-                             attr: u32,
-                             flags: u32,
-                             mb_mismatch: usize| {
-            highlights.push(CmdlineHighlight {
-                offset: str_pos + offset - mb_mismatch,
+    /// Highlight a program name `offset` bytes ahead: as the basename, and
+    /// as deleted when the executable or a library it uses was deleted
+    fn mark_program_name(
+        &self,
+        builder: &mut CommandBuilder,
+        params: &CommandStrParams,
+        offset: usize,
+        length: usize,
+    ) {
+        let (base_attr, _) = self.command_attrs(params);
+        builder.mark(offset, length, base_attr, highlight_flags::BASENAME);
+        if self.exe_deleted {
+            builder.mark(
+                offset,
                 length,
-                attr,
-                flags,
-            });
-        };
-
-        // Case 1: Fallback to cmdline (no merged command or missing exe/comm)
-        if !params.show_merged_command || proc_exe.is_none() || proc_comm.is_none() {
-            // Check if we should show comm as prefix
-            if let Some(comm) = proc_comm
-                && (params.show_merged_command
-                    || (self.is_userland_thread && params.show_thread_names))
-                && !comm.is_empty()
-            {
-                let cmdline_base = &cmdline[cmdline_basename_start..];
-                if !cmdline_base.starts_with(comm_prefix(comm)) {
-                    // comm differs from cmdline basename - show comm prefix
-                    add_highlight(
-                        &mut self.merged_command.highlights,
-                        result.len(),
-                        0,
-                        comm.len(),
-                        comm_attr,
-                        highlight_flags::COMM,
-                        mb_mismatch,
-                    );
-                    result.push_str(comm);
-
-                    if !params.show_merged_command {
-                        // Not showing merged command, just comm prefix
-                        self.merged_command.str_value = Some(result);
-                        return;
-                    }
-
-                    // Add separator
-                    add_highlight(
-                        &mut self.merged_command.highlights,
-                        result.len(),
-                        0,
-                        1,
-                        params.separator_attr,
-                        highlight_flags::SEPARATOR,
-                        mb_mismatch,
-                    );
-                    mb_mismatch += separator_len - 1;
-                    result.push_str(tree_separator);
-                }
-            }
-
-            // Add dist path prefix shadow if enabled
-            if params.shadow_dist_path_prefix
-                && params.show_program_path
-                && let Some(prefix_len) = Self::get_dist_path_prefix_len(cmdline)
-            {
-                add_highlight(
-                    &mut self.merged_command.highlights,
-                    result.len(),
-                    0,
-                    prefix_len,
-                    params.shadow_attr,
-                    highlight_flags::PREFIXDIR,
-                    mb_mismatch,
-                );
-            }
-
-            // Add basename highlight
-            if cmdline_basename_len > 0 {
-                let hl_offset = if params.show_program_path {
-                    cmdline_basename_start
-                } else {
-                    0
-                };
-                add_highlight(
-                    &mut self.merged_command.highlights,
-                    result.len(),
-                    hl_offset,
-                    cmdline_basename_len,
-                    base_attr,
-                    highlight_flags::BASENAME,
-                    mb_mismatch,
-                );
-
-                // Add deleted exe highlight
-                if self.exe_deleted {
-                    add_highlight(
-                        &mut self.merged_command.highlights,
-                        result.len(),
-                        hl_offset,
-                        cmdline_basename_len,
-                        params.del_exe_attr,
-                        highlight_flags::DELETED,
-                        mb_mismatch,
-                    );
-                } else if self.uses_deleted_lib {
-                    add_highlight(
-                        &mut self.merged_command.highlights,
-                        result.len(),
-                        hl_offset,
-                        cmdline_basename_len,
-                        params.del_lib_attr,
-                        highlight_flags::DELETED,
-                        mb_mismatch,
-                    );
-                }
-            }
-
-            // Append cmdline (from basename start if not showing path)
-            let cmdline_to_append = if params.show_program_path {
-                cmdline
-            } else {
-                &cmdline[cmdline_basename_start.min(cmdline.len())..]
-            };
-            // Convert newlines to spaces
-            for c in cmdline_to_append.chars() {
-                result.push(if c == '\n' { ' ' } else { c });
-            }
-
-            self.merged_command.str_value = Some(result);
-            return;
-        }
-
-        // Case 2: Full merged command with exe (Case 1 returned without either)
-        let (Some(exe), Some(comm)) = (proc_exe, proc_comm) else {
-            return;
-        };
-
-        // Check if comm is in exe basename
-        let mut have_comm_in_exe = false;
-        if !self.is_userland_thread || params.show_thread_names {
-            let exe_basename = &exe[exe_basename_offset..];
-            have_comm_in_exe = exe_basename.starts_with(comm_prefix(comm));
-        }
-
-        let comm_len = if have_comm_in_exe {
-            exe_basename_len
-        } else {
-            0
-        };
-
-        // Check if comm is in cmdline
-        let mut have_comm_in_cmdline = false;
-        let mut comm_start: usize = 0;
-        let mut comm_len_cmdline: usize = 0;
-
-        if !have_comm_in_exe
-            && self.cmdline.is_some()
-            && params.find_comm_in_cmdline
-            && (!self.is_userland_thread || params.show_thread_names)
-            && let Some((start, len)) =
-                Self::find_comm_in_cmdline(comm, cmdline, cmdline_basename_start)
-        {
-            have_comm_in_cmdline = true;
-            comm_start = start;
-            comm_len_cmdline = len;
-        }
-
-        // Strip exe from cmdline if enabled
-        if !params.strip_exe_from_cmdline {
-            match_len = 0;
-        }
-
-        let cmdline_remainder = if match_len > 0 {
-            // Adjust comm_start if we're stripping
-            if have_comm_in_cmdline {
-                if comm_start == cmdline_basename_start {
-                    have_comm_in_exe = true;
-                    have_comm_in_cmdline = false;
-                } else if comm_start >= match_len {
-                    comm_start -= match_len;
-                }
-            }
-            &cmdline[match_len..]
-        } else {
-            cmdline
-        };
-
-        // Start with copying exe
-        if params.show_program_path {
-            // Add dist path prefix shadow
-            if params.shadow_dist_path_prefix
-                && let Some(prefix_len) = Self::get_dist_path_prefix_len(exe)
-            {
-                add_highlight(
-                    &mut self.merged_command.highlights,
-                    result.len(),
-                    0,
-                    prefix_len,
-                    params.shadow_attr,
-                    highlight_flags::PREFIXDIR,
-                    mb_mismatch,
-                );
-            }
-            // Comm highlight in exe
-            if have_comm_in_exe {
-                add_highlight(
-                    &mut self.merged_command.highlights,
-                    result.len(),
-                    exe_basename_offset,
-                    comm_len,
-                    comm_attr,
-                    highlight_flags::COMM,
-                    mb_mismatch,
-                );
-            }
-            // Basename highlight
-            add_highlight(
-                &mut self.merged_command.highlights,
-                result.len(),
-                exe_basename_offset,
-                exe_basename_len,
-                base_attr,
-                highlight_flags::BASENAME,
-                mb_mismatch,
+                params.del_exe_attr,
+                highlight_flags::DELETED,
             );
-            // Deleted highlight
-            if self.exe_deleted {
-                add_highlight(
-                    &mut self.merged_command.highlights,
-                    result.len(),
-                    exe_basename_offset,
-                    exe_basename_len,
-                    params.del_exe_attr,
-                    highlight_flags::DELETED,
-                    mb_mismatch,
-                );
-            } else if self.uses_deleted_lib {
-                add_highlight(
-                    &mut self.merged_command.highlights,
-                    result.len(),
-                    exe_basename_offset,
-                    exe_basename_len,
-                    params.del_lib_attr,
-                    highlight_flags::DELETED,
-                    mb_mismatch,
-                );
-            }
-            result.push_str(exe);
-        } else {
-            // Just basename
-            let exe_basename = &exe[exe_basename_offset..];
-            if have_comm_in_exe {
-                add_highlight(
-                    &mut self.merged_command.highlights,
-                    result.len(),
-                    0,
-                    comm_len,
-                    comm_attr,
-                    highlight_flags::COMM,
-                    mb_mismatch,
-                );
-            }
-            add_highlight(
-                &mut self.merged_command.highlights,
-                result.len(),
-                0,
-                exe_basename_len,
-                base_attr,
-                highlight_flags::BASENAME,
-                mb_mismatch,
+        } else if self.uses_deleted_lib {
+            builder.mark(
+                offset,
+                length,
+                params.del_lib_attr,
+                highlight_flags::DELETED,
             );
-            if self.exe_deleted {
-                add_highlight(
-                    &mut self.merged_command.highlights,
-                    result.len(),
-                    0,
-                    exe_basename_len,
-                    params.del_exe_attr,
-                    highlight_flags::DELETED,
-                    mb_mismatch,
-                );
-            } else if self.uses_deleted_lib {
-                add_highlight(
-                    &mut self.merged_command.highlights,
-                    result.len(),
-                    0,
-                    exe_basename_len,
-                    params.del_lib_attr,
-                    highlight_flags::DELETED,
-                    mb_mismatch,
-                );
-            }
-            result.push_str(exe_basename);
         }
+    }
 
-        // Add comm as separate field if not found in exe or cmdline
-        let mut have_comm_field = false;
-        if !have_comm_in_exe
-            && !have_comm_in_cmdline
-            && (!self.is_userland_thread || params.show_thread_names)
-        {
-            // Add separator
-            add_highlight(
-                &mut self.merged_command.highlights,
-                result.len(),
-                0,
-                1,
-                params.separator_attr,
-                highlight_flags::SEPARATOR,
-                mb_mismatch,
-            );
-            mb_mismatch += separator_len - 1;
-            result.push_str(tree_separator);
-
-            // Add comm highlight
-            add_highlight(
-                &mut self.merged_command.highlights,
-                result.len(),
-                0,
-                comm.len(),
-                comm_attr,
-                highlight_flags::COMM,
-                mb_mismatch,
-            );
-            result.push_str(comm);
-            have_comm_field = true;
-        }
-
-        // Add separator before cmdline if needed
-        if match_len == 0 || (have_comm_field && !cmdline_remainder.is_empty()) {
-            add_highlight(
-                &mut self.merged_command.highlights,
-                result.len(),
-                0,
-                1,
-                params.separator_attr,
-                highlight_flags::SEPARATOR,
-                mb_mismatch,
-            );
-            mb_mismatch += separator_len - 1;
-            result.push_str(tree_separator);
-        }
-
-        // Add dist path prefix shadow for cmdline
+    /// Shadow the distribution path prefix (/usr/bin/ and the like) of a
+    /// path about to be appended, when that setting is on
+    fn mark_dist_path_prefix(builder: &mut CommandBuilder, params: &CommandStrParams, path: &str) {
         if params.shadow_dist_path_prefix
-            && let Some(prefix_len) = Self::get_dist_path_prefix_len(cmdline_remainder)
+            && let Some(prefix_len) = Self::get_dist_path_prefix_len(path)
         {
-            add_highlight(
-                &mut self.merged_command.highlights,
-                result.len(),
+            builder.mark(
                 0,
                 prefix_len,
                 params.shadow_attr,
                 highlight_flags::PREFIXDIR,
-                mb_mismatch,
             );
         }
+    }
 
-        // Add comm highlight in cmdline if found there
-        if !have_comm_in_exe
-            && have_comm_in_cmdline
-            && !have_comm_field
-            && (!self.is_userland_thread || params.show_thread_names)
+    /// The command line alone, used when the merged command is off or the
+    /// exe or comm is unknown. The command name goes first when it differs
+    /// from the command line's program name; when the merged command is
+    /// off, that name (a renamed thread's, say) is all that is shown.
+    fn build_plain_command(&self, builder: &mut CommandBuilder, params: &CommandStrParams) {
+        let cmdline = self.cmdline.as_deref().unwrap_or("(zombie)");
+        let basename_start = self.cmdline_basename_start;
+        let basename_len = self.cmdline_basename_end.saturating_sub(basename_start);
+        let (_, comm_attr) = self.command_attrs(params);
+
+        if let Some(comm) = self.comm.as_deref()
+            && (params.show_merged_command || (self.is_userland_thread && params.show_thread_names))
+            && !comm.is_empty()
+            && !cmdline
+                .get(basename_start..)
+                .unwrap_or("")
+                .starts_with(comm_prefix(comm))
         {
-            add_highlight(
-                &mut self.merged_command.highlights,
-                result.len(),
-                comm_start,
-                comm_len_cmdline,
+            builder.mark(0, comm.len(), comm_attr, highlight_flags::COMM);
+            builder.push(comm);
+            if !params.show_merged_command {
+                return;
+            }
+            builder.separator();
+        }
+
+        if params.show_program_path {
+            Self::mark_dist_path_prefix(builder, params, cmdline);
+        }
+        let offset = if params.show_program_path {
+            basename_start
+        } else {
+            0
+        };
+        if basename_len > 0 {
+            self.mark_program_name(builder, params, offset, basename_len);
+        }
+        builder.push_cmdline(if params.show_program_path {
+            cmdline
+        } else {
+            &cmdline[basename_start.min(cmdline.len())..]
+        });
+    }
+
+    /// exe│comm│cmdline, leaving out the parts already shown: comm when it
+    /// is the exe's name or found in the command line, and the command
+    /// line's own copy of the exe when strip_exe_from_cmdline is on
+    fn build_merged_command(
+        &self,
+        builder: &mut CommandBuilder,
+        params: &CommandStrParams,
+        exe: &str,
+        comm: &str,
+    ) {
+        let cmdline = self.cmdline.as_deref().unwrap_or("(zombie)");
+        let basename_start = self.cmdline_basename_start;
+        let exe_basename_offset = self.exe_basename_offset;
+        let exe_basename = &exe[exe_basename_offset..];
+        let (_, comm_attr) = self.command_attrs(params);
+        let names_shown = !self.is_userland_thread || params.show_thread_names;
+
+        let mut comm_in_exe = names_shown && exe_basename.starts_with(comm_prefix(comm));
+        // Set before the strip below can find comm in the exe, so a comm
+        // found that way gets an empty highlight
+        let comm_len_in_exe = if comm_in_exe { exe_basename.len() } else { 0 };
+        let mut comm_in_cmdline = None;
+        if !comm_in_exe && self.cmdline.is_some() && params.find_comm_in_cmdline && names_shown {
+            comm_in_cmdline = Self::find_comm_in_cmdline(comm, cmdline, basename_start);
+        }
+
+        // How much of the command line repeats the exe and is left out
+        let strip_len = match self.cmdline.as_deref() {
+            Some(cl) if params.strip_exe_from_cmdline => {
+                Self::match_cmdline_prefix_with_exe_suffix(
+                    cl,
+                    basename_start,
+                    exe,
+                    exe_basename_offset,
+                    exe_basename.len(),
+                )
+            }
+            _ => 0,
+        };
+        let cmdline_rest = if strip_len > 0 {
+            match comm_in_cmdline {
+                // comm was the stripped program name, now shown in the exe
+                Some((start, _)) if start == basename_start => {
+                    comm_in_exe = true;
+                    comm_in_cmdline = None;
+                }
+                Some((ref mut start, _)) if *start >= strip_len => *start -= strip_len,
+                _ => {}
+            }
+            &cmdline[strip_len..]
+        } else {
+            cmdline
+        };
+
+        // The exe, whole or by name
+        let name_offset = if params.show_program_path {
+            Self::mark_dist_path_prefix(builder, params, exe);
+            exe_basename_offset
+        } else {
+            0
+        };
+        if comm_in_exe {
+            builder.mark(
+                name_offset,
+                comm_len_in_exe,
                 comm_attr,
                 highlight_flags::COMM,
-                mb_mismatch,
             );
         }
+        self.mark_program_name(builder, params, name_offset, exe_basename.len());
+        builder.push(if params.show_program_path {
+            exe
+        } else {
+            exe_basename
+        });
 
-        // Append remaining cmdline
-        if !cmdline_remainder.is_empty() {
-            for c in cmdline_remainder.chars() {
-                result.push(if c == '\n' { ' ' } else { c });
-            }
+        // comm as its own field when shown nowhere else
+        let comm_field = !comm_in_exe && comm_in_cmdline.is_none() && names_shown;
+        if comm_field {
+            builder.separator();
+            builder.mark(0, comm.len(), comm_attr, highlight_flags::COMM);
+            builder.push(comm);
         }
 
-        self.merged_command.str_value = Some(result);
+        if strip_len == 0 || (comm_field && !cmdline_rest.is_empty()) {
+            builder.separator();
+        }
+        Self::mark_dist_path_prefix(builder, params, cmdline_rest);
+        // Only Some when comm is in neither the exe nor its own field
+        if let Some((start, len)) = comm_in_cmdline {
+            builder.mark(start, len, comm_attr, highlight_flags::COMM);
+        }
+        builder.push_cmdline(cmdline_rest);
     }
 
     /// Match cmdline prefix with exe suffix to determine how much to strip
@@ -2683,6 +2460,59 @@ fn comm_prefix(comm: &str) -> &str {
         end -= 1;
     }
     &comm[..end]
+}
+
+/// Builds a merged command string and its highlights
+struct CommandBuilder<'a> {
+    text: String,
+    highlights: Vec<CmdlineHighlight>,
+    separator: &'a str,
+    separator_attr: u32,
+    /// Bytes the separators take beyond the one column each is counted as
+    /// (it is multi-byte), taken off highlight offsets
+    mb_mismatch: usize,
+}
+
+impl<'a> CommandBuilder<'a> {
+    fn new(capacity: usize, separator: &'a str, separator_attr: u32) -> Self {
+        Self {
+            text: String::with_capacity(capacity),
+            highlights: Vec::new(),
+            separator,
+            separator_attr,
+            mb_mismatch: 0,
+        }
+    }
+
+    /// Highlight `length` bytes starting `offset` bytes after the text so far
+    fn mark(&mut self, offset: usize, length: usize, attr: u32, flags: u32) {
+        self.highlights.push(CmdlineHighlight {
+            offset: self.text.len() + offset - self.mb_mismatch,
+            length,
+            attr,
+            flags,
+        });
+    }
+
+    fn push(&mut self, text: &str) {
+        self.text.push_str(text);
+    }
+
+    fn separator(&mut self) {
+        self.mark(0, 1, self.separator_attr, highlight_flags::SEPARATOR);
+        self.mb_mismatch += self.separator.len() - 1;
+        self.text.push_str(self.separator);
+    }
+
+    /// Append a command line with its newlines shown as spaces
+    fn push_cmdline(&mut self, cmdline: &str) {
+        self.text
+            .extend(cmdline.chars().map(|c| if c == '\n' { ' ' } else { c }));
+    }
+
+    fn finish(self) -> (Option<String>, Vec<CmdlineHighlight>) {
+        (Some(self.text), self.highlights)
+    }
 }
 
 /// Parameters for building the command string
@@ -3228,6 +3058,120 @@ impl ProcessList {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Build the command string for a process with the given exe, comm and
+    /// command line; `settings` are CommandStrParams's six switches in order
+    fn command_str(
+        exe: Option<&str>,
+        comm: &str,
+        cmdline: &str,
+        thread: bool,
+        settings: [bool; 6],
+    ) -> (String, Vec<(usize, usize, u32, u32)>) {
+        let [merged, path, find_comm, strip, thread_names, shadow_prefix] = settings;
+        let params = CommandStrParams {
+            show_merged_command: merged,
+            show_program_path: path,
+            find_comm_in_cmdline: find_comm,
+            strip_exe_from_cmdline: strip,
+            show_thread_names: thread_names,
+            shadow_dist_path_prefix: shadow_prefix,
+            base_attr: 1,
+            comm_attr: 2,
+            thread_base_attr: 3,
+            thread_comm_attr: 4,
+            del_exe_attr: 5,
+            del_lib_attr: 6,
+            separator_attr: 7,
+            shadow_attr: 8,
+        };
+        let mut p = Process::new(10);
+        p.exe = exe.map(String::from);
+        p.exe_basename_offset = exe.and_then(|e| e.rfind('/')).map_or(0, |i| i + 1);
+        p.comm = Some(comm.into());
+        p.update_cmdline(cmdline.into(), cmdline.find(' ').unwrap_or(cmdline.len()));
+        if thread {
+            p.is_userland_thread = true;
+            p.ppid = 9;
+        }
+        p.make_command_str(&params, "\u{2502}");
+        let highlights = p.merged_command.highlights.iter();
+        (
+            p.merged_command.str_value.unwrap(),
+            highlights
+                .map(|h| (h.offset, h.length, h.attr, h.flags))
+                .collect(),
+        )
+    }
+
+    use highlight_flags::{BASENAME, COMM, PREFIXDIR, SEPARATOR};
+
+    #[test]
+    fn merged_command_strips_the_exe_from_the_command_line() {
+        let got = command_str(
+            Some("/usr/bin/python3.12"),
+            "python3",
+            "/usr/bin/python3.12 script.py --flag",
+            false,
+            [true, true, true, true, false, true],
+        );
+        let want = [(0, 9, 8, PREFIXDIR), (9, 10, 2, COMM), (9, 10, 1, BASENAME)];
+        assert_eq!(
+            got,
+            ("/usr/bin/python3.12 script.py --flag".into(), want.to_vec())
+        );
+    }
+
+    #[test]
+    fn merged_command_separates_exe_and_command_line() {
+        // Without stripping, the separator is one column though 3 bytes long
+        let got = command_str(
+            Some("/usr/bin/python3.12"),
+            "python3",
+            "python3 -m http.server",
+            false,
+            [true, true, true, false, false, false],
+        );
+        let want = [
+            (9, 10, 2, COMM),
+            (9, 10, 1, BASENAME),
+            (19, 1, 7, SEPARATOR),
+        ];
+        assert_eq!(
+            got,
+            (
+                "/usr/bin/python3.12\u{2502}python3 -m http.server".into(),
+                want.to_vec()
+            )
+        );
+    }
+
+    #[test]
+    fn plain_command_shows_the_program_name_without_its_path() {
+        let got = command_str(
+            Some("/usr/lib/firefox/firefox"),
+            "Web Content",
+            "/usr/lib/firefox/firefox -contentproc",
+            true,
+            [false; 6],
+        );
+        assert_eq!(
+            got,
+            ("firefox -contentproc".into(), vec![(0, 7, 3, BASENAME)])
+        );
+    }
+
+    #[test]
+    fn a_renamed_thread_shows_only_its_name_when_not_merged() {
+        let got = command_str(
+            None,
+            "Web Content",
+            "python3 -m http.server",
+            true,
+            [false, false, false, false, true, false],
+        );
+        assert_eq!(got, ("Web Content".into(), vec![(0, 11, 4, COMM)]));
+    }
 
     /// A process whose `field` grows with `rank`
     fn ranked(field: ProcessField, rank: i64) -> Process {
