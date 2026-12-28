@@ -5,7 +5,7 @@
 
 #![allow(clippy::too_many_arguments)] // Tree building functions have many parameters
 
-use std::cmp::Ordering;
+use std::cmp::{Ordering, Reverse};
 
 /// Process state enum - core states shared by all platforms
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
@@ -1272,16 +1272,28 @@ pub struct MergedCommand {
     pub highlights: Vec<CmdlineHighlight>,
 }
 
-/// Order two rates, treating an unknown rate (NaN) as the lowest value so
-/// rows that could not be read sort after real values in a descending list
-#[cfg(target_os = "linux")]
-fn compare_rate(a: f64, b: f64) -> Ordering {
+/// Order two real numbers with NaN (unknown) lowest, so rows that could not
+/// be read sort after real values in a descending list (C htop's
+/// compareRealNumbers). A total order, as sorting requires.
+fn compare_real(a: f64, b: f64) -> Ordering {
     match (a.is_nan(), b.is_nan()) {
         (true, true) => Ordering::Equal,
         (true, false) => Ordering::Less,
         (false, true) => Ordering::Greater,
-        (false, false) => a.partial_cmp(&b).unwrap_or(Ordering::Equal),
+        (false, false) => a.total_cmp(&b),
     }
+}
+
+/// Order two counters where u64::MAX means unread, which sorts lowest
+#[cfg(target_os = "linux")]
+fn compare_counter(a: u64, b: u64) -> Ordering {
+    let known = |v: u64| (v != u64::MAX).then_some(v);
+    known(a).cmp(&known(b))
+}
+
+/// Order two optional strings with a missing one as empty
+fn compare_text(a: &Option<String>, b: &Option<String>) -> Ordering {
+    a.as_deref().unwrap_or("").cmp(b.as_deref().unwrap_or(""))
 }
 
 /// Represents a single process
@@ -1695,71 +1707,217 @@ impl Process {
         (self.m_resident - self.m_share).max(0)
     }
 
-    pub fn compare_by_field(&self, other: &Self, field: ProcessField) -> Ordering {
-        match field {
-            ProcessField::Pid => self.pid.cmp(&other.pid),
-            ProcessField::Ppid => self.ppid.cmp(&other.ppid),
-            ProcessField::Pgrp => self.pgrp.cmp(&other.pgrp),
-            ProcessField::Session => self.session.cmp(&other.session),
-            ProcessField::User => self.user.cmp(&other.user),
-            ProcessField::StUid => self.uid.cmp(&other.uid),
-            ProcessField::State => (self.state as i32).cmp(&(other.state as i32)),
-            ProcessField::Priority => self.priority.cmp(&other.priority),
-            ProcessField::Nice => self.nice.cmp(&other.nice),
-            ProcessField::Processor => self.processor.cmp(&other.processor),
-            ProcessField::PercentCpu => self
-                .percent_cpu
-                .partial_cmp(&other.percent_cpu)
-                .unwrap_or(Ordering::Equal),
-            ProcessField::PercentMem => self
-                .percent_mem
-                .partial_cmp(&other.percent_mem)
-                .unwrap_or(Ordering::Equal),
-            ProcessField::Time => self.time.cmp(&other.time),
-            ProcessField::MSize => self.m_virt.cmp(&other.m_virt),
-            ProcessField::MResident => self.m_resident.cmp(&other.m_resident),
-            #[cfg(target_os = "linux")]
-            ProcessField::MShare => self.m_share.cmp(&other.m_share),
-            #[cfg(target_os = "linux")]
-            ProcessField::MText => self.m_text.cmp(&other.m_text),
-            #[cfg(target_os = "linux")]
-            ProcessField::MData => self.m_data.cmp(&other.m_data),
-            #[cfg(target_os = "linux")]
-            ProcessField::MPriv => self.m_priv().cmp(&other.m_priv()),
-            ProcessField::Minflt => self.minflt.cmp(&other.minflt),
-            ProcessField::Majflt => self.majflt.cmp(&other.majflt),
-            ProcessField::Nlwp => self.nlwp.cmp(&other.nlwp),
-            ProcessField::Starttime => self.starttime_ctime.cmp(&other.starttime_ctime),
-            ProcessField::Command | ProcessField::ProcComm => {
-                self.get_command().cmp(other.get_command())
-            }
-            #[cfg(target_os = "linux")]
-            ProcessField::IOPriority => self
-                .effective_io_priority()
-                .cmp(&other.effective_io_priority()),
-            #[cfg(target_os = "linux")]
-            ProcessField::IORate => compare_rate(
-                self.io_rate_read_bps + self.io_rate_write_bps,
-                other.io_rate_read_bps + other.io_rate_write_bps,
-            ),
-            #[cfg(target_os = "linux")]
-            ProcessField::IOReadRate => compare_rate(self.io_rate_read_bps, other.io_rate_read_bps),
-            #[cfg(target_os = "linux")]
-            ProcessField::IOWriteRate => {
-                compare_rate(self.io_rate_write_bps, other.io_rate_write_bps)
-            }
-            _ => self.pid.cmp(&other.pid),
+    /// The process a row belongs to: a userland thread's parent, else itself
+    pub fn thread_group(&self) -> i32 {
+        if self.is_userland_thread {
+            self.ppid
+        } else {
+            self.pid
         }
     }
 
+    /// Whether the cgroup heuristics found a container
+    pub fn is_in_container(&self) -> bool {
+        self.container_short
+            .as_deref()
+            .is_some_and(|s| !s.is_empty() && s != "/")
+    }
+
+    /// Name for the COMM and EXE sorts when there is none, as C htop
+    fn name_or_kthread<'a>(&self, name: Option<&'a str>) -> &'a str {
+        name.unwrap_or(if self.is_kernel_thread { "KTHREAD" } else { "" })
+    }
+
+    /// The executable's file name, as the EXE column shows it
+    pub fn exe_basename(&self) -> Option<&str> {
+        self.exe
+            .as_deref()
+            .map(|exe| exe.rsplit('/').next().unwrap_or(exe))
+    }
+
+    /// Read plus write rate. A side that could not be read is left out;
+    /// unknown (NaN) only when neither could, as C htop's totalIORate.
+    #[cfg(target_os = "linux")]
+    pub fn total_io_rate(&self) -> f64 {
+        match (self.io_rate_read_bps, self.io_rate_write_bps) {
+            (r, w) if r.is_nan() => w,
+            (r, w) if w.is_nan() => r,
+            (r, w) => r + w,
+        }
+    }
+
+    /// Order by one column, as C htop's Process_compareByKey. Every column
+    /// is listed so that a new one cannot silently sort by PID.
+    pub fn compare_by_field(&self, other: &Self, field: ProcessField) -> Ordering {
+        let (a, b) = (self, other);
+        match field {
+            ProcessField::Pid => a.pid.cmp(&b.pid),
+            ProcessField::Ppid => a.ppid.cmp(&b.ppid),
+            ProcessField::Pgrp => a.pgrp.cmp(&b.pgrp),
+            ProcessField::Session => a.session.cmp(&b.session),
+            ProcessField::Tpgid => a.tpgid.cmp(&b.tpgid),
+            ProcessField::Tgid => a.thread_group().cmp(&b.thread_group()),
+            ProcessField::User => a.user.cmp(&b.user),
+            ProcessField::StUid => a.uid.cmp(&b.uid),
+            ProcessField::State => (a.state as i32).cmp(&(b.state as i32)),
+            ProcessField::Priority => a.priority.cmp(&b.priority),
+            ProcessField::Nice => a.nice.cmp(&b.nice),
+            ProcessField::Processor => a.processor.cmp(&b.processor),
+            ProcessField::SchedulerPolicy => a.scheduling_policy.cmp(&b.scheduling_policy),
+            ProcessField::Nlwp => a.nlwp.cmp(&b.nlwp),
+            // NCPU% is CPU% scaled by one shared factor, so the same order
+            ProcessField::PercentCpu | ProcessField::PercentNormCpu => {
+                compare_real(a.percent_cpu.into(), b.percent_cpu.into())
+            }
+            // By resident size, as C htop: MEM% is that over a shared total
+            ProcessField::PercentMem => a.m_resident.cmp(&b.m_resident),
+            ProcessField::Time => a.time.cmp(&b.time),
+            ProcessField::Starttime => a.starttime_ctime.cmp(&b.starttime_ctime),
+            // Time running, the reverse of start time; an unknown start
+            // (shown as N/A) sorts lowest
+            ProcessField::Elapsed => {
+                let running =
+                    |p: &Self| (p.starttime_ctime > 0).then_some(Reverse(p.starttime_ctime));
+                running(a).cmp(&running(b))
+            }
+            ProcessField::MSize => a.m_virt.cmp(&b.m_virt),
+            ProcessField::MResident => a.m_resident.cmp(&b.m_resident),
+            ProcessField::Minflt => a.minflt.cmp(&b.minflt),
+            ProcessField::Majflt => a.majflt.cmp(&b.majflt),
+            ProcessField::Command => a.get_command().cmp(b.get_command()),
+            ProcessField::ProcComm => a
+                .name_or_kthread(a.comm.as_deref())
+                .cmp(b.name_or_kthread(b.comm.as_deref())),
+            ProcessField::ProcExe => a
+                .name_or_kthread(a.exe_basename())
+                .cmp(b.name_or_kthread(b.exe_basename())),
+            ProcessField::Cwd => compare_text(&a.cwd, &b.cwd),
+            // No terminal sorts last
+            ProcessField::Tty => {
+                const NO_TTY: &str = "\x7F";
+                let tty_a = a.tty_name.as_deref().unwrap_or(NO_TTY);
+                tty_a.cmp(b.tty_name.as_deref().unwrap_or(NO_TTY))
+            }
+
+            #[cfg(target_os = "linux")]
+            ProcessField::Cminflt => a.cminflt.cmp(&b.cminflt),
+            #[cfg(target_os = "linux")]
+            ProcessField::Cmajflt => a.cmajflt.cmp(&b.cmajflt),
+            #[cfg(target_os = "linux")]
+            ProcessField::Utime => a.utime.cmp(&b.utime),
+            #[cfg(target_os = "linux")]
+            ProcessField::Stime => a.stime.cmp(&b.stime),
+            #[cfg(target_os = "linux")]
+            ProcessField::Cutime => a.cutime.cmp(&b.cutime),
+            #[cfg(target_os = "linux")]
+            ProcessField::Cstime => a.cstime.cmp(&b.cstime),
+            // Unread sizes are negative (or 0 for LIB) and sort lowest
+            #[cfg(target_os = "linux")]
+            ProcessField::MShare => a.m_share.cmp(&b.m_share),
+            #[cfg(target_os = "linux")]
+            ProcessField::MText => a.m_text.cmp(&b.m_text),
+            #[cfg(target_os = "linux")]
+            ProcessField::MData => a.m_data.cmp(&b.m_data),
+            #[cfg(target_os = "linux")]
+            ProcessField::MLib => a.m_lib.cmp(&b.m_lib),
+            #[cfg(target_os = "linux")]
+            ProcessField::MPriv => a.m_priv().cmp(&b.m_priv()),
+            #[cfg(target_os = "linux")]
+            ProcessField::MPss => a.m_pss.cmp(&b.m_pss),
+            #[cfg(target_os = "linux")]
+            ProcessField::MSwap => a.m_swap.cmp(&b.m_swap),
+            #[cfg(target_os = "linux")]
+            ProcessField::MPsswp => a.m_psswp.cmp(&b.m_psswp),
+            #[cfg(target_os = "linux")]
+            ProcessField::Rchar => compare_counter(a.io_rchar, b.io_rchar),
+            #[cfg(target_os = "linux")]
+            ProcessField::Wchar => compare_counter(a.io_wchar, b.io_wchar),
+            #[cfg(target_os = "linux")]
+            ProcessField::Syscr => compare_counter(a.io_syscr, b.io_syscr),
+            #[cfg(target_os = "linux")]
+            ProcessField::Syscw => compare_counter(a.io_syscw, b.io_syscw),
+            #[cfg(target_os = "linux")]
+            ProcessField::Rbytes => compare_counter(a.io_read_bytes, b.io_read_bytes),
+            #[cfg(target_os = "linux")]
+            ProcessField::Wbytes => compare_counter(a.io_write_bytes, b.io_write_bytes),
+            #[cfg(target_os = "linux")]
+            ProcessField::Cnclwb => {
+                compare_counter(a.io_cancelled_write_bytes, b.io_cancelled_write_bytes)
+            }
+            #[cfg(target_os = "linux")]
+            ProcessField::IORate => compare_real(a.total_io_rate(), b.total_io_rate()),
+            #[cfg(target_os = "linux")]
+            ProcessField::IOReadRate => compare_real(a.io_rate_read_bps, b.io_rate_read_bps),
+            #[cfg(target_os = "linux")]
+            ProcessField::IOWriteRate => compare_real(a.io_rate_write_bps, b.io_rate_write_bps),
+            #[cfg(target_os = "linux")]
+            ProcessField::IOPriority => a.effective_io_priority().cmp(&b.effective_io_priority()),
+            #[cfg(target_os = "linux")]
+            ProcessField::PercentCpuDelay => {
+                compare_real(a.cpu_delay_percent.into(), b.cpu_delay_percent.into())
+            }
+            #[cfg(target_os = "linux")]
+            ProcessField::PercentIODelay => {
+                compare_real(a.blkio_delay_percent.into(), b.blkio_delay_percent.into())
+            }
+            #[cfg(target_os = "linux")]
+            ProcessField::PercentSwapDelay => {
+                compare_real(a.swapin_delay_percent.into(), b.swapin_delay_percent.into())
+            }
+            #[cfg(target_os = "linux")]
+            ProcessField::Ctxt => a.ctxt_switches.cmp(&b.ctxt_switches),
+            #[cfg(target_os = "linux")]
+            ProcessField::Oom => a.oom_score.cmp(&b.oom_score),
+            #[cfg(target_os = "linux")]
+            ProcessField::AutogroupId => a.autogroup_id.cmp(&b.autogroup_id),
+            #[cfg(target_os = "linux")]
+            // Rows without an autogroup (shown as N/A) sort lowest
+            ProcessField::AutogroupNice => {
+                let nice = |p: &Self| (p.autogroup_id != -1).then_some(p.autogroup_nice);
+                nice(a).cmp(&nice(b))
+            }
+            #[cfg(target_os = "linux")]
+            ProcessField::CGroup => compare_text(&a.cgroup, &b.cgroup),
+            #[cfg(target_os = "linux")]
+            ProcessField::CCGroup => compare_text(&a.cgroup_short, &b.cgroup_short),
+            #[cfg(target_os = "linux")]
+            // No container is shown as "/"
+            ProcessField::Container => {
+                let name = |p: &Self| p.container_short.clone().unwrap_or_else(|| "/".into());
+                name(a).cmp(&name(b))
+            }
+            #[cfg(target_os = "linux")]
+            ProcessField::IsContainer => a.is_in_container().cmp(&b.is_in_container()),
+            #[cfg(target_os = "linux")]
+            ProcessField::SecAttr => compare_text(&a.sec_attr, &b.sec_attr),
+            // Not collected yet: every row is N/A
+            #[cfg(target_os = "linux")]
+            ProcessField::GpuTime | ProcessField::GpuPercent => Ordering::Equal,
+
+            #[cfg(target_os = "macos")]
+            ProcessField::Translated => a.translated.cmp(&b.translated),
+        }
+    }
+
+    /// Order for sorting by `field`, ties broken by ascending PID whatever
+    /// the direction (C htop's Process_compare), so equal rows keep a
+    /// stable place
+    pub fn sort_order(&self, other: &Self, field: ProcessField, ascending: bool) -> Ordering {
+        let order = self.compare_by_field(other, field);
+        let order = if ascending { order } else { order.reverse() };
+        order.then_with(|| self.pid.cmp(&other.pid))
+    }
+
     /// The IO priority the kernel actually applies: a process with no explicit
-    /// class runs as best-effort at a level derived from its nice value
+    /// class runs as best-effort at a level derived from its nice value. An
+    /// unreadable priority (-1, shown as ??) stays -1 and sorts lowest, as C
+    /// htop's LinuxProcess_effectiveIOPriority.
     #[cfg(target_os = "linux")]
     fn effective_io_priority(&self) -> i32 {
         use crate::platform::linux::{
             IOPRIO_CLASS_BE, IOPRIO_CLASS_NONE, ioprio_class, ioprio_tuple,
         };
-        if self.io_priority < 0 || ioprio_class(self.io_priority) == IOPRIO_CLASS_NONE {
+        if self.io_priority >= 0 && ioprio_class(self.io_priority) == IOPRIO_CLASS_NONE {
             ioprio_tuple(IOPRIO_CLASS_BE, ((self.nice + 20) / 5) as i32)
         } else {
             self.io_priority
@@ -2726,10 +2884,8 @@ impl ProcessList {
             return;
         }
 
-        self.processes.sort_by(|a, b| {
-            let cmp = a.compare_by_field(b, field);
-            if ascending { cmp } else { cmp.reverse() }
-        });
+        self.processes
+            .sort_by(|a, b| a.sort_order(b, field, ascending));
         self.reindex();
     }
 
@@ -2788,10 +2944,7 @@ impl ProcessList {
             let a_parent = if a.is_root { 0 } else { a.ppid };
             let b_parent = if b.is_root { 0 } else { b.ppid };
             match a_parent.cmp(&b_parent) {
-                std::cmp::Ordering::Equal => {
-                    let cmp = a.compare_by_field(b, sort_key);
-                    if ascending { cmp } else { cmp.reverse() }
-                }
+                std::cmp::Ordering::Equal => a.sort_order(b, sort_key, ascending),
                 other => other,
             }
         });
@@ -2913,8 +3066,7 @@ impl ProcessList {
         children.sort_by(|(idx_a, _), (idx_b, _)| {
             let a = &self.processes[*idx_a];
             let b = &self.processes[*idx_b];
-            let cmp = a.compare_by_field(b, sort_key);
-            if ascending { cmp } else { cmp.reverse() }
+            a.sort_order(b, sort_key, ascending)
         });
 
         let last_idx = children.len() - 1;
@@ -3075,6 +3227,226 @@ impl ProcessList {
 mod tests {
     use super::*;
 
+    /// A process whose `field` grows with `rank`
+    fn ranked(field: ProcessField, rank: i64) -> Process {
+        let mut p = Process::new(1000);
+        let text = |prefix: &str| Some(format!("{prefix}{rank}"));
+        let n = rank as i32;
+        let u = rank as u64;
+        let f = rank as f32;
+        match field {
+            ProcessField::Pid => p.pid = 1000 + n,
+            ProcessField::Ppid => p.ppid = n,
+            ProcessField::Pgrp => p.pgrp = n,
+            ProcessField::Session => p.session = n,
+            ProcessField::Tpgid => p.tpgid = n,
+            ProcessField::Tgid => {
+                p.is_userland_thread = true;
+                p.ppid = n;
+            }
+            ProcessField::User => p.user = text("user"),
+            ProcessField::StUid => p.uid = rank as u32,
+            ProcessField::State => {
+                p.state = [ProcessState::Running, ProcessState::Sleeping][rank as usize];
+            }
+            ProcessField::Priority => p.priority = rank,
+            ProcessField::Nice => p.nice = rank,
+            ProcessField::Processor => p.processor = n,
+            ProcessField::SchedulerPolicy => p.scheduling_policy = n,
+            ProcessField::Nlwp => p.nlwp = rank,
+            ProcessField::PercentCpu | ProcessField::PercentNormCpu => p.percent_cpu = f,
+            ProcessField::PercentMem => p.m_resident = rank,
+            ProcessField::Time => p.time = u,
+            ProcessField::Starttime => p.starttime_ctime = rank,
+            ProcessField::Elapsed => p.starttime_ctime = 100 - rank,
+            ProcessField::MSize => p.m_virt = rank,
+            ProcessField::MResident => p.m_resident = rank,
+            ProcessField::Minflt => p.minflt = u,
+            ProcessField::Majflt => p.majflt = u,
+            ProcessField::Command => p.cmdline = text("/bin/cmd"),
+            ProcessField::ProcComm => p.comm = text("comm"),
+            ProcessField::ProcExe => p.exe = text("/bin/exe"),
+            ProcessField::Cwd => p.cwd = text("/home/"),
+            ProcessField::Tty => p.tty_name = text("pts/"),
+            #[cfg(target_os = "linux")]
+            ProcessField::Cminflt => p.cminflt = u,
+            #[cfg(target_os = "linux")]
+            ProcessField::Cmajflt => p.cmajflt = u,
+            #[cfg(target_os = "linux")]
+            ProcessField::Utime => p.utime = u,
+            #[cfg(target_os = "linux")]
+            ProcessField::Stime => p.stime = u,
+            #[cfg(target_os = "linux")]
+            ProcessField::Cutime => p.cutime = u,
+            #[cfg(target_os = "linux")]
+            ProcessField::Cstime => p.cstime = u,
+            #[cfg(target_os = "linux")]
+            ProcessField::MShare => p.m_share = rank,
+            #[cfg(target_os = "linux")]
+            ProcessField::MText => p.m_text = rank,
+            #[cfg(target_os = "linux")]
+            ProcessField::MData => p.m_data = rank,
+            #[cfg(target_os = "linux")]
+            ProcessField::MLib => p.m_lib = rank,
+            #[cfg(target_os = "linux")]
+            ProcessField::MPriv => p.m_resident = rank,
+            #[cfg(target_os = "linux")]
+            ProcessField::MPss => p.m_pss = rank,
+            #[cfg(target_os = "linux")]
+            ProcessField::MSwap => p.m_swap = rank,
+            #[cfg(target_os = "linux")]
+            ProcessField::MPsswp => p.m_psswp = rank,
+            #[cfg(target_os = "linux")]
+            ProcessField::Rchar => p.io_rchar = u,
+            #[cfg(target_os = "linux")]
+            ProcessField::Wchar => p.io_wchar = u,
+            #[cfg(target_os = "linux")]
+            ProcessField::Syscr => p.io_syscr = u,
+            #[cfg(target_os = "linux")]
+            ProcessField::Syscw => p.io_syscw = u,
+            #[cfg(target_os = "linux")]
+            ProcessField::Rbytes => p.io_read_bytes = u,
+            #[cfg(target_os = "linux")]
+            ProcessField::Wbytes => p.io_write_bytes = u,
+            #[cfg(target_os = "linux")]
+            ProcessField::Cnclwb => p.io_cancelled_write_bytes = u,
+            #[cfg(target_os = "linux")]
+            ProcessField::IORate => {
+                // Unknown rates are NaN, so set both halves of the total
+                p.io_rate_read_bps = rank as f64;
+                p.io_rate_write_bps = 0.0;
+            }
+            #[cfg(target_os = "linux")]
+            ProcessField::IOReadRate => p.io_rate_read_bps = rank as f64,
+            #[cfg(target_os = "linux")]
+            ProcessField::IOWriteRate => p.io_rate_write_bps = rank as f64,
+            #[cfg(target_os = "linux")]
+            ProcessField::IOPriority => p.io_priority = (2 << 13) | n,
+            #[cfg(target_os = "linux")]
+            ProcessField::PercentCpuDelay => p.cpu_delay_percent = f,
+            #[cfg(target_os = "linux")]
+            ProcessField::PercentIODelay => p.blkio_delay_percent = f,
+            #[cfg(target_os = "linux")]
+            ProcessField::PercentSwapDelay => p.swapin_delay_percent = f,
+            #[cfg(target_os = "linux")]
+            ProcessField::Ctxt => p.ctxt_switches = u,
+            #[cfg(target_os = "linux")]
+            ProcessField::Oom => p.oom_score = n,
+            #[cfg(target_os = "linux")]
+            ProcessField::AutogroupId => p.autogroup_id = rank,
+            #[cfg(target_os = "linux")]
+            ProcessField::AutogroupNice => {
+                p.autogroup_id = 1; // without an autogroup the column is N/A
+                p.autogroup_nice = n;
+            }
+            #[cfg(target_os = "linux")]
+            ProcessField::CGroup => p.cgroup = text("/a"),
+            #[cfg(target_os = "linux")]
+            ProcessField::CCGroup => p.cgroup_short = text("/a"),
+            #[cfg(target_os = "linux")]
+            ProcessField::Container => p.container_short = text("pod"),
+            #[cfg(target_os = "linux")]
+            ProcessField::IsContainer => p.container_short = (rank > 0).then(|| "pod".into()),
+            #[cfg(target_os = "linux")]
+            ProcessField::SecAttr => p.sec_attr = text("label"),
+            #[cfg(target_os = "linux")]
+            ProcessField::GpuTime | ProcessField::GpuPercent => {}
+            #[cfg(target_os = "macos")]
+            ProcessField::Translated => p.translated = rank > 0,
+        }
+        p
+    }
+
+    #[test]
+    fn every_column_sorts_by_its_own_value() {
+        for field in ProcessField::all() {
+            if field == ProcessField::Pid {
+                continue;
+            }
+            // The smaller value has the larger PID, so a PID fallback fails
+            let mut small = ranked(field, 0);
+            let mut large = ranked(field, 1);
+            small.pid = 2;
+            large.pid = 1;
+            let expected = if cfg!(target_os = "linux")
+                && matches!(field.name(), "GPU_TIME" | "GPU_PERCENT")
+            {
+                Ordering::Equal // not collected: every row is N/A
+            } else {
+                Ordering::Less
+            };
+            assert_eq!(small.compare_by_field(&large, field), expected, "{field:?}");
+        }
+    }
+
+    #[test]
+    fn ties_sort_by_ascending_pid_in_either_direction() {
+        let mut a = Process::new(1);
+        let mut b = Process::new(2);
+        a.time = 5;
+        b.time = 5;
+        for ascending in [true, false] {
+            assert_eq!(
+                a.sort_order(&b, ProcessField::Time, ascending),
+                Ordering::Less
+            );
+        }
+        b.time = 9;
+        assert_eq!(
+            a.sort_order(&b, ProcessField::Time, false),
+            Ordering::Greater
+        );
+    }
+
+    #[test]
+    fn unknown_values_sort_lowest() {
+        assert_eq!(compare_real(f64::NAN, -1.0), Ordering::Less);
+        assert_eq!(compare_real(f64::NAN, f64::NAN), Ordering::Equal);
+        #[cfg(target_os = "linux")]
+        {
+            assert_eq!(compare_counter(u64::MAX, 0), Ordering::Less);
+            assert_eq!(compare_counter(7, 3), Ordering::Greater);
+        }
+    }
+
+    #[test]
+    fn processes_without_a_tty_sort_last() {
+        let mut with_tty = Process::new(1);
+        with_tty.tty_name = Some("pts/9".into());
+        let without = Process::new(2);
+        assert_eq!(
+            with_tty.compare_by_field(&without, ProcessField::Tty),
+            Ordering::Less
+        );
+    }
+
+    #[test]
+    fn comm_sorts_by_process_name_not_command_line() {
+        let mut a = Process::new(1);
+        a.comm = Some("zsh".into());
+        a.cmdline = Some("/bin/a".into());
+        let mut b = Process::new(2);
+        b.comm = Some("bash".into());
+        b.cmdline = Some("/bin/b".into());
+        assert_eq!(
+            a.compare_by_field(&b, ProcessField::ProcComm),
+            Ordering::Greater
+        );
+    }
+
+    #[test]
+    fn sorting_with_unknown_floats_is_total() {
+        let mut list = ProcessList::new();
+        for (pid, cpu) in [(1, f32::NAN), (2, 3.0), (3, f32::NAN), (4, 1.0)] {
+            let mut p = Process::new(pid);
+            p.percent_cpu = cpu;
+            list.add(p, 0);
+        }
+        list.sort_by(ProcessField::PercentCpu, false);
+        let pids: Vec<i32> = list.iter().map(|p| p.pid).collect();
+        assert_eq!(pids, [2, 4, 1, 3]);
+    }
+
     #[test]
     fn comm_cut_mid_character_still_matches_the_cmdline() {
         let comm = "abcdefghijklmn\u{FFFD}";
@@ -3221,13 +3593,13 @@ mod tests {
             be2.compare_by_field(&idle, ProcessField::IOPriority),
             Ordering::Less
         );
-        // An unreadable priority (-1) falls back to the nice-derived level
+        // An unreadable priority (-1, shown as ??) sorts lowest
         let mut unknown = Process::new(5);
         unknown.io_priority = -1;
         unknown.nice = 0;
         assert_eq!(
             unknown.compare_by_field(&quiet, ProcessField::IOPriority),
-            Ordering::Equal
+            Ordering::Less
         );
     }
 

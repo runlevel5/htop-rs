@@ -147,14 +147,6 @@ The F1 Help screen doesn't cover details of individual meters. Add a Help comman
 Found by a review in November 2026. None of these change behaviour on their
 own; they make the code safer or easier to read.
 
-### Correctness
-
-- `Process::compare_by_field` falls back to comparing PIDs for every field it
-  does not list. The I/O columns were fixed; the remaining Linux-only columns
-  (cgroup, container, OOM score, context switches, autogroup, library size,
-  PSS and swap sizes, and others) still sort by PID when selected. Add real
-  comparisons, or make the fallback impossible by matching exhaustively.
-
 ### Readability
 
 - Very long functions: `show_strace`, the CPU meter `draw`, `make_command_str`
