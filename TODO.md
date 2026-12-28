@@ -160,10 +160,9 @@ own; they make the code safer or easier to read.
 - Very long functions: `write_field` (over 900 lines), `show_strace`, the CPU
   meter `draw`, `make_command_str` and `handle_key` (400 to 600 lines each).
   `write_field` splits naturally into one function per field group.
-- `draw_process` and `write_field` take 12 to 18 parameters, and ten meter
-  functions carry `allow(too_many_arguments)`. A context struct built once per
-  draw, holding the settings flags and colours, would cut them to three or
-  four.
+- Ten meter drawing functions carry `allow(too_many_arguments)`. Most take
+  `crt, x, y, width, height` plus their data; an area struct would cut them
+  down.
 - Pedantic clippy flags hundreds of mechanical cleanups (`Self` repetitions,
   inlinable format arguments, long literals without separators, redundant
   closures); one `cargo clippy --fix` pass with those lints enabled is cheap.

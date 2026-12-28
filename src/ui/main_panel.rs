@@ -1,7 +1,6 @@
 //! MainPanel - Main process list panel
 
 #![allow(dead_code)]
-#![allow(clippy::too_many_arguments)] // UI drawing functions naturally have many parameters
 
 use super::Crt;
 use super::crt::{
@@ -96,6 +95,22 @@ impl IncSearch {
     pub fn clear(&mut self) {
         self.text.clear();
     }
+}
+
+/// What stays the same for every row of one draw: gathered once in draw() so
+/// the row functions take a handful of parameters instead of a dozen flags.
+struct RowContext<'a> {
+    settings: &'a Settings,
+    field_widths: &'a FieldWidths,
+    current_uid: u32,
+    realtime_ms: u64,
+    monotonic_ms: u64,
+    initial_scan_done: bool,
+    active_cpus: u32,
+    focus: bool,
+    process_color: u32,
+    shadow_color: u32,
+    basename_color: u32,
 }
 
 /// Main process list panel
@@ -337,6 +352,7 @@ impl MainPanel {
     }
 
     /// Draw the panel header with sort indicator
+    #[allow(clippy::too_many_arguments)]
     fn draw_header(
         &self,
         crt: &mut Crt,
@@ -512,21 +528,15 @@ impl MainPanel {
     fn draw_process(
         &self,
         crt: &mut Crt,
+        ctx: &RowContext,
         y: i32,
         process: &Process,
         selected: bool,
-        focus: bool,
-        settings: &Settings,
-        current_uid: u32,
-        realtime_ms: u64,
-        monotonic_ms: u64,
-        initial_scan_done: bool,
-        active_cpus: u32,
-        field_widths: &FieldWidths,
     ) {
+        let settings = ctx.settings;
         // Match C htop Panel_draw: use selection_color when focused, PANEL_SELECTION_UNFOCUS when not
         let selection_attr = if selected {
-            if focus {
+            if ctx.focus {
                 crt.color(self.selection_color)
             } else {
                 crt.color(ColorElement::PanelSelectionUnfocus)
@@ -536,32 +546,12 @@ impl MainPanel {
         };
 
         let mut str = RichString::with_capacity(256);
-        let coloring = settings.highlight_megabytes;
 
         // Compute if this row should be shadowed (other user's process)
-        let is_shadowed = settings.shadow_other_users && process.uid != current_uid;
+        let is_shadowed = settings.shadow_other_users && process.uid != ctx.current_uid;
 
         for field in &self.fields {
-            self.write_field(
-                &mut str,
-                process,
-                *field,
-                coloring,
-                crt,
-                settings.show_program_path,
-                settings.highlight_threads,
-                settings.highlight_base_name,
-                settings.show_thread_names,
-                settings.show_merged_command,
-                settings.highlight_deleted_exe,
-                settings.shadow_dist_path_prefix,
-                settings.find_comm_in_cmdline,
-                settings.strip_exe_from_cmdline,
-                is_shadowed,
-                realtime_ms,
-                active_cpus,
-                field_widths,
-            );
+            self.write_field(&mut str, crt, ctx, process, *field, is_shadowed);
         }
 
         // Determine highlight attribute for new/tomb processes (if highlight_changes enabled)
@@ -570,9 +560,9 @@ impl MainPanel {
             if process.is_tomb() {
                 Some(crt.color(ColorElement::ProcessTomb))
             } else if process.is_new(
-                monotonic_ms,
+                ctx.monotonic_ms,
                 settings.highlight_delay_secs,
-                initial_scan_done,
+                ctx.initial_scan_done,
             ) {
                 Some(crt.color(ColorElement::ProcessNew))
             } else {
@@ -607,7 +597,7 @@ impl MainPanel {
         } else if is_shadowed {
             // For shadowed rows (other users' processes), apply PROCESS_SHADOW to entire row
             // This matches C htop's RichString_setAttr(out, CRT_colors[PROCESS_SHADOW])
-            let shadow_attr = crt.color(ColorElement::ProcessShadow);
+            let shadow_attr = ctx.shadow_color;
             str.set_all_attr(shadow_attr);
             str.write_at_width_with_pad_attr_offset(crt, y, self.x, self.w as usize, None, offset);
         } else {
@@ -620,44 +610,30 @@ impl MainPanel {
     fn write_field(
         &self,
         str: &mut RichString,
+        crt: &Crt,
+        ctx: &RowContext,
         process: &Process,
         field: ProcessField,
-        coloring: bool,
-        crt: &Crt,
-        show_program_path: bool,
-        highlight_threads: bool,
-        highlight_base_name: bool,
-        _show_thread_names: bool,
-        _show_merged_command: bool,
-        highlight_deleted_exe: bool,
-        shadow_dist_path_prefix: bool,
-        _find_comm_in_cmdline: bool,
-        _strip_exe_from_cmdline: bool,
         is_shadowed: bool,
-        realtime_ms: u64,
-        active_cpus: u32,
-        field_widths: &FieldWidths,
     ) {
-        let process_color = crt.color(ColorElement::Process);
-        let shadow_color = crt.color(ColorElement::ProcessShadow);
-        let basename_color = crt.color(ColorElement::ProcessBasename);
-
-        // Colors for deleted exe highlighting are now stored in the highlights
-        let _ = crt.color(ColorElement::FailedRead); // deleted_exe_color
-        let _ = crt.color(ColorElement::ProcessTag); // deleted_lib_color
+        let settings = ctx.settings;
+        // Used throughout: whether to colour large numbers, and the colour of
+        // other users' processes
+        let coloring = settings.highlight_megabytes;
+        let shadow_color = ctx.shadow_color;
 
         // When is_shadowed is true, use shadow_color for all fields that would normally
-        // use process_color (matches C htop behavior for shadow_other_users)
+        // use ctx.process_color (matches C htop behavior for shadow_other_users)
         let base_color = if is_shadowed {
             shadow_color
         } else {
-            process_color
+            ctx.process_color
         };
 
         match field {
             ProcessField::Pid => {
                 // PID: dynamic width based on max PID
-                let width = field_widths.pid_digits;
+                let width = ctx.field_widths.pid_digits;
                 str.append(
                     &format!("{:>width$} ", process.pid, width = width),
                     base_color,
@@ -665,7 +641,7 @@ impl MainPanel {
             }
             ProcessField::Ppid => {
                 // PPID: dynamic width based on max PID
-                let width = field_widths.pid_digits;
+                let width = ctx.field_widths.pid_digits;
                 str.append(
                     &format!("{:>width$} ", process.ppid, width = width),
                     base_color,
@@ -695,7 +671,7 @@ impl MainPanel {
                         | ProcessState::Waiting
                         | ProcessState::Idle
                         | ProcessState::Sleeping => shadow_color,
-                        _ => process_color,
+                        _ => ctx.process_color,
                     }
                 };
                 str.append(&format!("{} ", state_char), attr);
@@ -742,7 +718,7 @@ impl MainPanel {
             ProcessField::PercentCpu => {
                 // CPU%: percentage with coloring (dynamic width)
                 // When shadowed, use shadow color
-                let width = field_widths.percent_cpu_width;
+                let width = ctx.field_widths.percent_cpu_width;
                 if is_shadowed {
                     str.append(
                         &format!("{:>width$.1} ", process.percent_cpu, width = width),
@@ -770,7 +746,7 @@ impl MainPanel {
                 let attr = if is_shadowed || process.nlwp == 1 {
                     shadow_color
                 } else {
-                    process_color
+                    ctx.process_color
                 };
                 str.append(&format!("{:>4} ", process.nlwp), attr);
             }
@@ -826,13 +802,13 @@ impl MainPanel {
                 // Determine base colors
                 let (attr, base_attr) = if is_shadowed {
                     (shadow_color, shadow_color)
-                } else if process.is_thread() && highlight_threads {
+                } else if process.is_thread() && settings.highlight_threads {
                     (
                         crt.color(ColorElement::ProcessThread),
                         crt.color(ColorElement::ProcessThreadBasename),
                     )
                 } else {
-                    (process_color, basename_color)
+                    (ctx.process_color, ctx.basename_color)
                 };
 
                 // Get the command string to display
@@ -851,11 +827,11 @@ impl MainPanel {
                         let should_apply = if hl.flags & highlight_flags::SEPARATOR != 0 {
                             true // Always apply separator highlighting
                         } else if hl.flags & highlight_flags::BASENAME != 0 {
-                            highlight_base_name
+                            settings.highlight_base_name
                         } else if hl.flags & highlight_flags::DELETED != 0 {
-                            highlight_deleted_exe
+                            settings.highlight_deleted_exe
                         } else if hl.flags & highlight_flags::PREFIXDIR != 0 {
-                            shadow_dist_path_prefix
+                            settings.shadow_dist_path_prefix
                         } else {
                             // COMM flag or any other - always apply highlighting
                             true
@@ -871,7 +847,7 @@ impl MainPanel {
                     // Fallback: no pre-computed string, use get_command() which handles
                     // the proper fallback chain (cmdline → comm → <unknown>).
                     // This is important for kernel threads which have no cmdline but have comm.
-                    let cmd = if show_program_path {
+                    let cmd = if settings.show_program_path {
                         process.get_command()
                     } else {
                         process.get_command_from_basename()
@@ -881,13 +857,13 @@ impl MainPanel {
                     // Apply basename highlighting if enabled
                     // For processes with cmdline, use the computed basename range
                     // For kernel threads (no cmdline, using comm), highlight the whole command
-                    if highlight_base_name {
+                    if settings.highlight_base_name {
                         if process.cmdline.is_some() {
                             let basename_len = process
                                 .cmdline_basename_end
                                 .saturating_sub(process.cmdline_basename_start);
                             if basename_len > 0 {
-                                let hl_offset = if show_program_path {
+                                let hl_offset = if settings.show_program_path {
                                     process.cmdline_basename_start
                                 } else {
                                     0
@@ -914,7 +890,7 @@ impl MainPanel {
                     let attr = if is_shadowed {
                         shadow_color
                     } else {
-                        process_color
+                        ctx.process_color
                     };
                     print_left_aligned(str, attr, name, 8);
                 } else {
@@ -1034,7 +1010,7 @@ impl MainPanel {
             // === Stub implementations for unimplemented common fields ===
             ProcessField::Pgrp => {
                 // PGRP: process group ID (dynamic width like PID)
-                let width = field_widths.pid_digits;
+                let width = ctx.field_widths.pid_digits;
                 str.append(
                     &format!("{:>width$} ", process.pgrp, width = width),
                     base_color,
@@ -1042,7 +1018,7 @@ impl MainPanel {
             }
             ProcessField::Session => {
                 // SID: session ID (dynamic width like PID)
-                let width = field_widths.pid_digits;
+                let width = ctx.field_widths.pid_digits;
                 str.append(
                     &format!("{:>width$} ", process.session, width = width),
                     base_color,
@@ -1050,7 +1026,7 @@ impl MainPanel {
             }
             ProcessField::Tpgid => {
                 // TPGID: terminal process group ID (dynamic width like PID)
-                let width = field_widths.pid_digits;
+                let width = ctx.field_widths.pid_digits;
                 str.append(
                     &format!("{:>width$} ", process.tpgid, width = width),
                     base_color,
@@ -1070,7 +1046,7 @@ impl MainPanel {
                 // - < 24 hours: "HH:MM " (time today) - %R format
                 // - < 364 days: "MmmDD " (month + day, e.g., "Jan23 ") - %b%d format
                 // - >= 364 days: " YYYY " (year, e.g., " 2024 ") - %Y format with leading space
-                let now = realtime_ms / 1000; // current time in seconds
+                let now = ctx.realtime_ms / 1000; // current time in seconds
                 let start = process.starttime_ctime;
 
                 if start <= 0 {
@@ -1084,7 +1060,7 @@ impl MainPanel {
             }
             ProcessField::StUid => {
                 // UID: user ID (dynamic width)
-                let width = field_widths.uid_digits;
+                let width = ctx.field_widths.uid_digits;
                 str.append(
                     &format!("{:>width$} ", process.uid, width = width),
                     base_color,
@@ -1099,19 +1075,19 @@ impl MainPanel {
                 } else {
                     process.pid
                 };
-                let width = field_widths.pid_digits;
+                let width = ctx.field_widths.pid_digits;
                 str.append(&format!("{:>width$} ", tgid, width = width), base_color);
             }
             ProcessField::PercentNormCpu => {
                 // NCPU%: normalized CPU percentage (dynamic width)
                 // This is percent_cpu divided by the number of active CPUs
-                let norm_cpu = if active_cpus > 0 {
-                    process.percent_cpu / active_cpus as f32
+                let norm_cpu = if ctx.active_cpus > 0 {
+                    process.percent_cpu / ctx.active_cpus as f32
                 } else {
                     process.percent_cpu
                 };
 
-                let width = field_widths.percent_norm_cpu_width;
+                let width = ctx.field_widths.percent_norm_cpu_width;
                 if is_shadowed {
                     str.append(
                         &format!("{:>width$.1} ", norm_cpu, width = width),
@@ -1124,7 +1100,7 @@ impl MainPanel {
             ProcessField::Elapsed => {
                 // ELAPSED: time since process started (9 chars)
                 // Uses the same Row_printTime format as TIME field
-                let now_ms = realtime_ms;
+                let now_ms = ctx.realtime_ms;
                 let start_ms = (process.starttime_ctime as u64).saturating_mul(1000);
                 let elapsed_ms = now_ms.saturating_sub(start_ms);
                 // Convert ms to hundredths of a second for print_time
@@ -1181,7 +1157,7 @@ impl MainPanel {
                     // Get basename (after last '/')
                     let basename = exe.rsplit('/').next().unwrap_or(exe);
                     // Use ProcessBasename color for the executable name
-                    let exe_color = crt.color(ColorElement::ProcessBasename);
+                    let exe_color = ctx.basename_color;
                     print_left_aligned(str, exe_color, basename, 15);
                 } else if process.is_kernel_thread {
                     // Kernel threads show as "KERNEL" or similar
@@ -1535,13 +1511,20 @@ impl MainPanel {
         let process_count = self.cached_display_indices.len() as i32;
         self.ensure_visible(process_count);
 
-        // Get current user ID for highlighting
-        let current_uid = machine.htop_user_id;
-        let realtime_ms = machine.realtime_ms;
-        let monotonic_ms = machine.monotonic_ms;
-        let initial_scan_done = machine.initial_scan_done;
         self.local_tz = jiff::tz::TimeZone::system();
-        let active_cpus = machine.active_cpus;
+        let ctx = RowContext {
+            settings,
+            field_widths: &machine.field_widths,
+            current_uid: machine.htop_user_id,
+            realtime_ms: machine.realtime_ms,
+            monotonic_ms: machine.monotonic_ms,
+            initial_scan_done: machine.initial_scan_done,
+            active_cpus: machine.active_cpus,
+            focus,
+            process_color: crt.color(ColorElement::Process),
+            shadow_color: crt.color(ColorElement::ProcessShadow),
+            basename_color: crt.color(ColorElement::ProcessBasename),
+        };
 
         // Partial vs full redraw logic - matches C htop Panel_draw() exactly
         //
@@ -1571,20 +1554,7 @@ impl MainPanel {
                     let process_idx = self.cached_display_indices[display_idx];
                     if let Some(process) = machine.processes.processes.get(process_idx) {
                         let selected = display_idx as i32 == self.selected;
-                        self.draw_process(
-                            crt,
-                            y,
-                            process,
-                            selected,
-                            focus,
-                            settings,
-                            current_uid,
-                            realtime_ms,
-                            monotonic_ms,
-                            initial_scan_done,
-                            active_cpus,
-                            &machine.field_widths,
-                        );
+                        self.draw_process(crt, &ctx, y, process, selected);
                         self.shown_indices.push(process_idx);
                     }
                 } else {
@@ -1612,20 +1582,7 @@ impl MainPanel {
                     self.cached_display_indices.get(self.old_selected as usize)
                     && let Some(process) = machine.processes.processes.get(process_idx)
                 {
-                    self.draw_process(
-                        crt,
-                        old_y,
-                        process,
-                        false,
-                        focus,
-                        settings,
-                        current_uid,
-                        realtime_ms,
-                        monotonic_ms,
-                        initial_scan_done,
-                        active_cpus,
-                        &machine.field_widths,
-                    );
+                    self.draw_process(crt, &ctx, old_y, process, false);
                     self.shown_indices.push(process_idx);
                 }
             }
@@ -1636,20 +1593,7 @@ impl MainPanel {
                 if let Some(&process_idx) = self.cached_display_indices.get(self.selected as usize)
                     && let Some(process) = machine.processes.processes.get(process_idx)
                 {
-                    self.draw_process(
-                        crt,
-                        new_y,
-                        process,
-                        true,
-                        focus,
-                        settings,
-                        current_uid,
-                        realtime_ms,
-                        monotonic_ms,
-                        initial_scan_done,
-                        active_cpus,
-                        &machine.field_widths,
-                    );
+                    self.draw_process(crt, &ctx, new_y, process, true);
                     self.shown_indices.push(process_idx);
                 }
             }
