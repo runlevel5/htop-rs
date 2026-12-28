@@ -21,8 +21,8 @@ clap = { version = "4.6", features = ["derive"] }
 # Error handling
 anyhow = "1.0.104"
 
-# Time handling
-chrono = "0.4.45"
+# Local time for the clock meters and process start times
+jiff = { version = "1.1.1", default-features = false, features = ["std", "tz-system", "tz-fat", "tzdb-zoneinfo", "perf-inline"] }
 
 # Bitflags for scan flags
 bitflags = "2.13"
@@ -33,7 +33,8 @@ rayon = "1.12"
 
 # Platform-specific dependencies
 [target.'cfg(target_os = "linux")'.dependencies]
-procfs = "0.18.0"
+# Only the raw /proc parsers; the default chrono and flate2 features are unused
+procfs = { version = "0.18.0", default-features = false }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 libc = "1.0.0-alpha.5"
