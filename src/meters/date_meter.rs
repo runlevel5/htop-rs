@@ -2,7 +2,7 @@
 //!
 //! Displays the current date in YYYY-MM-DD format.
 
-use chrono::Local;
+use jiff::ZonedDateTime;
 
 use super::{Meter, MeterMode, draw_led};
 use crate::core::{Machine, Settings};
@@ -45,8 +45,8 @@ impl Meter for DateMeter {
 
     fn update(&mut self, _machine: &Machine) {
         // Get current local date
-        let now = Local::now();
-        self.date_str = now.format("%Y-%m-%d").to_string();
+        let now = ZonedDateTime::now();
+        self.date_str = now.strftime("%Y-%m-%d").to_string();
     }
 
     fn draw(

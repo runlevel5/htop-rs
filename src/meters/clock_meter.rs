@@ -5,7 +5,7 @@
 //! This meter demonstrates direct use of the ncurses-rs pure Rust API
 //! instead of the compatibility shim.
 
-use chrono::Local;
+use jiff::ZonedDateTime;
 
 use super::{Meter, MeterMode, draw_led};
 use crate::core::{Machine, Settings};
@@ -48,8 +48,8 @@ impl Meter for ClockMeter {
 
     fn update(&mut self, _machine: &Machine) {
         // Get current local time
-        let now = Local::now();
-        self.time_str = now.format("%H:%M:%S").to_string();
+        let now = ZonedDateTime::now();
+        self.time_str = now.strftime("%H:%M:%S").to_string();
     }
 
     fn draw(

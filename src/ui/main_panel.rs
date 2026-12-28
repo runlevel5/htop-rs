@@ -143,7 +143,10 @@ pub struct MainPanel {
 
     // Reusable buffers to avoid allocations in hot paths
     shown_indices: Vec<usize>, // Reused in draw() to track drawn processes
-    fmt_buf: String,           // Reused for field formatting
+
+    // Local time zone for the START column, looked up once per draw()
+    local_tz: jiff::tz::TimeZone,
+    fmt_buf: String, // Reused for field formatting
 }
 
 impl MainPanel {
@@ -186,7 +189,8 @@ impl MainPanel {
             cached_display_indices: Vec::new(),
             display_list_valid: false,
             shown_indices: Vec::with_capacity(64), // Typical visible rows
-            fmt_buf: String::with_capacity(64),    // Typical field width
+            local_tz: jiff::tz::TimeZone::system(),
+            fmt_buf: String::with_capacity(64), // Typical field width
         }
     }
 
@@ -1065,47 +1069,17 @@ impl MainPanel {
                 // START: start time (6 chars total matching C htop title "START ")
                 // Format based on how long ago the process started:
                 // - < 24 hours: "HH:MM " (time today) - %R format
-                // - < 365 days: "MmmDD " (month + day, e.g., "Jan23 ") - %b%d format
-                // - >= 365 days: " YYYY " (year, e.g., " 2024 ") - %Y format with leading space
-                use chrono::{Datelike, Local, TimeZone, Timelike};
-
+                // - < 364 days: "MmmDD " (month + day, e.g., "Jan23 ") - %b%d format
+                // - >= 364 days: " YYYY " (year, e.g., " 2024 ") - %Y format with leading space
                 let now = realtime_ms / 1000; // current time in seconds
                 let start = process.starttime_ctime;
 
                 if start <= 0 {
                     str.append("  N/A ", shadow_color);
                 } else {
-                    let age_seconds = (now as i64).saturating_sub(start);
-
-                    if let Some(dt) = Local.timestamp_opt(start, 0).single() {
-                        let formatted = if age_seconds < 86400 {
-                            // Started within last 24 hours: show time "HH:MM "
-                            format!("{:02}:{:02} ", dt.hour(), dt.minute())
-                        } else if age_seconds < 364 * 86400 {
-                            // Started within last ~year: show "MmmDD "
-                            let month = match dt.month() {
-                                1 => "Jan",
-                                2 => "Feb",
-                                3 => "Mar",
-                                4 => "Apr",
-                                5 => "May",
-                                6 => "Jun",
-                                7 => "Jul",
-                                8 => "Aug",
-                                9 => "Sep",
-                                10 => "Oct",
-                                11 => "Nov",
-                                12 => "Dec",
-                                _ => "???",
-                            };
-                            format!("{}{:02} ", month, dt.day())
-                        } else {
-                            // Started more than a year ago: show " YYYY "
-                            format!(" {} ", dt.year())
-                        };
-                        str.append(&formatted, base_color);
-                    } else {
-                        str.append("  N/A ", shadow_color);
+                    match format_start_time(start, now as i64, &self.local_tz) {
+                        Some(formatted) => str.append(&formatted, base_color),
+                        None => str.append("  N/A ", shadow_color),
                     }
                 }
             }
@@ -1567,6 +1541,7 @@ impl MainPanel {
         let realtime_ms = machine.realtime_ms;
         let monotonic_ms = machine.monotonic_ms;
         let initial_scan_done = machine.initial_scan_done;
+        self.local_tz = jiff::tz::TimeZone::system();
         let active_cpus = machine.active_cpus;
 
         // Partial vs full redraw logic - matches C htop Panel_draw() exactly
@@ -2375,5 +2350,57 @@ mod search_tests {
         panel.start_pid_search('4', &machine, &settings);
         panel.start_pid_search('2', &machine, &settings);
         assert_eq!(selected_pid(&panel, &machine), Some(4242));
+    }
+}
+
+/// The START column for a process started at `start` (epoch seconds), seen
+/// at `now`, in time zone `tz` (6 chars, as C htop):
+/// - under 24 hours: "HH:MM "
+/// - under 364 days: "MmmDD " (C htop's threshold)
+/// - older: " YYYY "
+fn format_start_time(start: i64, now: i64, tz: &jiff::tz::TimeZone) -> Option<String> {
+    let dt = tz.to_datetime(jiff::Timestamp::from_second(start).ok()?);
+    let age_seconds = now.saturating_sub(start);
+    let format = if age_seconds < 86400 {
+        "%H:%M "
+    } else if age_seconds < 364 * 86400 {
+        "%b%d "
+    } else {
+        " %Y "
+    };
+    Some(dt.strftime(format).to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::format_start_time;
+    use jiff::tz::TimeZone;
+
+    // 2026-03-05 07:08:09 UTC
+    const START: i64 = 1_772_694_489;
+
+    #[test]
+    fn start_time_shows_clock_time_within_a_day() {
+        let s = format_start_time(START, START + 3600, &TimeZone::UTC);
+        assert_eq!(s.as_deref(), Some("07:08 "));
+    }
+
+    #[test]
+    fn start_time_shows_month_and_day_within_a_year() {
+        let s = format_start_time(START, START + 2 * 86400, &TimeZone::UTC);
+        assert_eq!(s.as_deref(), Some("Mar05 "));
+    }
+
+    #[test]
+    fn start_time_shows_year_after_a_year() {
+        let s = format_start_time(START, START + 400 * 86400, &TimeZone::UTC);
+        assert_eq!(s.as_deref(), Some(" 2026 "));
+    }
+
+    #[test]
+    fn start_time_uses_the_given_time_zone() {
+        let tz = TimeZone::fixed(jiff::tz::offset(10));
+        let s = format_start_time(START, START + 3600, &tz);
+        assert_eq!(s.as_deref(), Some("17:08 "));
     }
 }
