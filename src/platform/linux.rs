@@ -749,6 +749,8 @@ pub fn scan_processes(machine: &mut Machine) {
         let main_cgroup_short = process.cgroup_short.clone();
         let main_container_short = process.container_short.clone();
         let main_m_lib = process.m_lib;
+        let (main_m_share, main_m_text, main_m_data) =
+            (process.m_share, process.m_text, process.m_data);
         let main_uses_deleted_lib = process.uses_deleted_lib;
 
         for thread_sample in sample.threads {
@@ -819,6 +821,10 @@ pub fn scan_processes(machine: &mut Machine) {
             inherit(&mut thread.cgroup_short, &main_cgroup_short);
             inherit(&mut thread.container_short, &main_container_short);
             thread.m_lib = main_m_lib;
+            // statm describes the shared address space, as C htop shows
+            thread.m_share = main_m_share;
+            thread.m_text = main_m_text;
+            thread.m_data = main_m_data;
             thread.uses_deleted_lib = main_uses_deleted_lib;
 
             // Mark as userland thread
@@ -894,14 +900,13 @@ pub fn scan_processes(machine: &mut Machine) {
 
         // Start background scan
         if let Some(ref mut scanner) = machine.bg_scanner {
-            let page_size_bytes = procfs::page_size() as i64;
             start_linux_bg_scan(
                 scanner,
                 LinuxScanParams {
                     pids,
                     flags: bg_flags,
                     check_deleted_libs: machine.check_deleted_libs,
-                    page_size: page_size_bytes,
+                    page_size_kb: page_size,
                 },
             );
         }

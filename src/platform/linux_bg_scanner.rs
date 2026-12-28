@@ -14,11 +14,11 @@ use crate::core::ScanFlags;
 /// Data collected from expensive /proc reads for a single process
 #[derive(Default, Clone, Debug)]
 pub struct LinuxExpensiveData {
-    /// Memory share (from statm)
+    /// Shared memory in KiB (from statm)
     pub m_share: Option<i64>,
-    /// Memory text (from statm)
+    /// Code size in KiB (from statm)
     pub m_text: Option<i64>,
-    /// Memory data (from statm)
+    /// Data size in KiB (from statm)
     pub m_data: Option<i64>,
     /// CGroup path
     pub cgroup: Option<String>,
@@ -72,7 +72,7 @@ pub struct LinuxScanParams {
     pub pids: Vec<i32>,
     pub flags: ScanFlags,
     pub check_deleted_libs: bool,
-    pub page_size: i64,
+    pub page_size_kb: i64,
 }
 
 /// Start a background scan for the given PIDs using Linux-specific collection
@@ -81,10 +81,11 @@ pub fn start_linux_bg_scan(scanner: &mut LinuxBackgroundScanner, params: LinuxSc
         pids,
         flags,
         check_deleted_libs,
-        page_size,
+        page_size_kb,
     } = params;
 
-    scanner.start_scan(move || collect_expensive_data(&pids, flags, check_deleted_libs, page_size));
+    scanner
+        .start_scan(move || collect_expensive_data(&pids, flags, check_deleted_libs, page_size_kb));
 }
 
 /// Collect expensive data for all PIDs using rayon parallel iterator
@@ -92,11 +93,11 @@ fn collect_expensive_data(
     pids: &[i32],
     flags: ScanFlags,
     should_check_deleted_libs: bool,
-    page_size: i64,
+    page_size_kb: i64,
 ) -> LinuxExpensiveDataMap {
     pids.par_iter()
         .filter_map(|&pid| {
-            let data = collect_for_pid(pid, flags, should_check_deleted_libs, page_size);
+            let data = collect_for_pid(pid, flags, should_check_deleted_libs, page_size_kb);
             // Only include if we got some data
             if data.has_data() {
                 Some((pid, data))
@@ -107,12 +108,17 @@ fn collect_expensive_data(
         .collect()
 }
 
+/// statm counts pages; process sizes are kept in KiB
+fn pages_to_kib(pages: u64, page_size_kb: i64) -> i64 {
+    pages as i64 * page_size_kb
+}
+
 /// Collect expensive data for a single PID
 fn collect_for_pid(
     pid: i32,
     flags: ScanFlags,
     should_check_deleted_libs: bool,
-    page_size: i64,
+    page_size_kb: i64,
 ) -> LinuxExpensiveData {
     let mut data = LinuxExpensiveData::default();
 
@@ -125,9 +131,9 @@ fn collect_for_pid(
     if flags.contains(ScanFlags::STATM)
         && let Ok(statm) = proc.statm()
     {
-        data.m_share = Some((statm.shared * page_size as u64) as i64);
-        data.m_text = Some((statm.text * page_size as u64) as i64);
-        data.m_data = Some((statm.data * page_size as u64) as i64);
+        data.m_share = Some(pages_to_kib(statm.shared, page_size_kb));
+        data.m_text = Some(pages_to_kib(statm.text, page_size_kb));
+        data.m_data = Some(pages_to_kib(statm.data, page_size_kb));
     }
 
     // CGROUP
@@ -228,6 +234,13 @@ fn parse_kb_value(s: &str) -> Option<i64> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn statm_pages_convert_to_kib() {
+        // 4 KiB pages (x86) and 64 KiB pages (ppc64le)
+        assert_eq!(pages_to_kib(148, 4), 592);
+        assert_eq!(pages_to_kib(148, 64), 9472);
+    }
 
     #[test]
     fn test_parse_kb_value() {
