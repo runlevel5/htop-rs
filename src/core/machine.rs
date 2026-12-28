@@ -159,6 +159,9 @@ pub struct Machine {
     // Timing
     pub realtime: SystemTime,
     pub realtime_ms: u64,
+    /// Monotonic time of the last system-metric scan (every tick, paused or
+    /// not), for the disk I/O rates
+    pub system_scan_ms: u64,
     pub monotonic_ms: u64,
     pub prev_monotonic_ms: u64,
     pub last_scan: Instant,
@@ -196,7 +199,14 @@ pub struct Machine {
     pub disk_io_read_rate: f64,     // Bytes per second
     pub disk_io_write_rate: f64,    // Bytes per second
     pub disk_io_utilization: f64,   // Percentage utilization (across all disks)
-    pub disk_io_last_update: u64,   // Last update time in ms
+    /// Monotonic time of the last successful disk reading
+    pub disk_io_last_update: u64,
+    /// Successful disk readings so far (saturating); rates need two
+    pub disk_io_samples: u32,
+    /// Time between the last two successful disk readings
+    pub disk_io_interval_ms: u64,
+    /// The last disk reading failed, or this platform has none
+    pub disk_io_unavailable: bool,
 
     // Network IO statistics
     pub net_io_bytes_received: u64, // Total bytes received (cumulative)
@@ -283,6 +293,7 @@ impl Machine {
         Self {
             realtime: SystemTime::now(),
             realtime_ms: 0,
+            system_scan_ms: 0,
             monotonic_ms: 0,
             prev_monotonic_ms: 0,
             last_scan: Instant::now(),
@@ -310,6 +321,9 @@ impl Machine {
             disk_io_write_rate: 0.0,
             disk_io_utilization: 0.0,
             disk_io_last_update: 0,
+            disk_io_samples: 0,
+            disk_io_interval_ms: 0,
+            disk_io_unavailable: false,
             net_io_bytes_received: 0,
             net_io_bytes_transmitted: 0,
             net_io_packets_received: 0,
@@ -383,8 +397,10 @@ impl Machine {
 
     /// Perform a full system scan
     pub fn scan(&mut self) {
-        // Update the wall-clock timestamp before a system-metric scan.
-        // Rate meters (disk/network IO) use realtime_ms for their calculations.
+        // Timestamps for a system-metric scan, which runs every tick even
+        // while paused: disk I/O rates use the monotonic one, so a clock
+        // step cannot bend them; network rates use realtime_ms
+        self.system_scan_ms = (self.monotonic_origin.elapsed().as_millis() as u64).max(1);
         self.realtime = SystemTime::now();
         self.realtime_ms = self
             .realtime
@@ -473,6 +489,53 @@ impl Machine {
     /// Request a sort on next update (deferred sorting)
     pub fn request_sort(&mut self) {
         self.needs_sort = true;
+    }
+
+    /// Whether the disks were read under `min_interval_ms` ago, so the next
+    /// reading should wait to give rates a sane span (C htop uses 500 ms)
+    pub fn disk_io_read_recently(&self, min_interval_ms: u64) -> bool {
+        self.disk_io_last_update > 0
+            && self.system_scan_ms < self.disk_io_last_update + min_interval_ms
+    }
+
+    /// Store a successful disk reading (cumulative totals) taken now, with
+    /// the rates and busy time since the previous one. Times come from the
+    /// system scan's monotonic clock, so a clock step cannot bend the rates
+    /// or the stale check, and they advance while paused.
+    pub fn record_disk_io_sample(
+        &mut self,
+        bytes_read: u64,
+        bytes_written: u64,
+        busy_ms: u64,
+        num_disks: u64,
+    ) {
+        let now_ms = self.system_scan_ms;
+        if self.disk_io_last_update > 0 {
+            let interval_ms = now_ms.saturating_sub(self.disk_io_last_update);
+            self.disk_io_interval_ms = interval_ms;
+            if interval_ms > 0 {
+                let per_second = 1000.0 / interval_ms as f64;
+                let delta = |now: u64, before: u64| now.saturating_sub(before) as f64;
+                self.disk_io_read_rate = delta(bytes_read, self.disk_io_read_bytes) * per_second;
+                self.disk_io_write_rate =
+                    delta(bytes_written, self.disk_io_write_bytes) * per_second;
+                // Summed over the disks, so over 100 when several are busy
+                self.disk_io_utilization =
+                    delta(busy_ms, self.disk_io_ms_time_spend) * 100.0 / interval_ms as f64;
+            }
+        }
+        self.disk_io_read_bytes = bytes_read;
+        self.disk_io_write_bytes = bytes_written;
+        self.disk_io_ms_time_spend = busy_ms;
+        self.disk_io_num_disks = num_disks;
+        self.disk_io_last_update = now_ms;
+        self.disk_io_samples = self.disk_io_samples.saturating_add(1);
+        self.disk_io_unavailable = false;
+    }
+
+    /// Note that disk statistics could not be read
+    pub fn mark_disk_io_unavailable(&mut self) {
+        self.disk_io_unavailable = true;
     }
 
     /// Get time delta in milliseconds since last scan

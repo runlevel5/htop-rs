@@ -4,19 +4,10 @@
 //! This is a simplified version of DiskIOMeter that focuses only on transfer rates,
 //! without utilization percentage.
 
+use super::diskio_meter::RateStatus;
 use super::{GraphData, Meter, MeterArea, MeterMode, draw_bar, draw_graph, draw_led};
 use crate::core::{Machine, Settings};
 use crate::ui::{ColorElement, Crt};
-
-/// Rate status for disk IO rate meter
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-enum RateStatus {
-    #[default]
-    Init, // Initializing, no previous data
-    Data,   // Have valid rate data
-    Stale,  // Data is stale (> 30 seconds old)
-    NoData, // No data available (read failed)
-}
 
 /// DiskIO Rate Meter - displays disk IO read/write bytes per second
 ///
@@ -83,25 +74,11 @@ impl Meter for DiskIORateMeter {
     }
 
     fn update(&mut self, machine: &Machine) {
-        // Check if we have valid rate data
-        // disk_io_last_update > 0 means we've scanned at least once
-        // disk_io_num_disks > 0 means we found disks and have valid data
-        if machine.disk_io_last_update == 0 || machine.disk_io_num_disks == 0 {
-            self.status = RateStatus::Init;
+        // Rates may be 0 when the disks are idle; that is still data
+        self.status = RateStatus::of(machine);
+        if self.status != RateStatus::Data {
             return;
         }
-
-        // Check for stale data (> 30 seconds)
-        let time_since_update = machine
-            .realtime_ms
-            .saturating_sub(machine.disk_io_last_update);
-        if time_since_update > 30000 {
-            self.status = RateStatus::Stale;
-            return;
-        }
-
-        // We have valid data (rates may be 0 if disk is idle, that's fine)
-        self.status = RateStatus::Data;
         self.read_rate = machine.disk_io_read_rate;
         self.write_rate = machine.disk_io_write_rate;
     }
@@ -379,8 +356,8 @@ mod tests {
         let mut meter = DiskIORateMeter::new();
         let machine = Machine {
             disk_io_last_update: 1000,
+            disk_io_samples: 2,
             disk_io_num_disks: 1,               // Need disks to not be Init
-            realtime_ms: 1500,                  // 500ms since last update
             disk_io_read_rate: 1024.0 * 1024.0, // 1 MiB/s
             disk_io_write_rate: 512.0 * 1024.0, // 512 KiB/s
             ..Default::default()
@@ -397,8 +374,9 @@ mod tests {
         let mut meter = DiskIORateMeter::new();
         let machine = Machine {
             disk_io_last_update: 1000,
-            disk_io_num_disks: 1, // Need disks to not be Init
-            realtime_ms: 32000,   // 31 seconds since last update (> 30s = stale)
+            disk_io_samples: 2,
+            disk_io_num_disks: 1,        // Need disks to not be Init
+            disk_io_interval_ms: 31_000, // rates over > 30 s are stale
             ..Default::default()
         };
         meter.update(&machine);

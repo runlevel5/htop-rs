@@ -796,6 +796,11 @@ pub fn derive(p: &Palette) -> Vec<attr_t> {
     set(E::MeterValueNotice, p.value_strong);
     set(E::LoadAverageOne, p.value_strong);
     set(E::LoadAverageFifteen, p.value_weak);
+    // Recent, middle and trailing averages, like the load averages (and as
+    // C htop colours them in every scheme)
+    set(E::PressureStallTen, p.value_strong);
+    set(E::PressureStallSixty, p.value);
+    set(E::PressureStallThreeHundred, p.value_weak);
     set(E::MeterShadow, p.shadow);
     set(E::ProcessShadow, p.shadow);
     set(E::BarShadow, p.shadow);

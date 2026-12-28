@@ -1,250 +1,256 @@
-//! Pressure Stall Information (PSI) Meters
+//! Pressure Stall Information meters
 //!
-//! Linux-specific meters for displaying CPU, IO, and memory pressure.
+//! Show the share of time tasks were stalled on a resource, averaged over
+//! 10, 60 and 300 seconds, from /proc/pressure (Linux 4.20+, CONFIG_PSI), as
+//! C htop's PressureStallMeter.
 
-use super::{Meter, MeterArea, MeterMode};
+use super::meter_bg_scanner::{MeterDataId, MeterExpensiveData};
+use super::{BarSegment, GraphData, Meter, MeterArea, MeterMode, TextSegment};
+use super::{draw_bar_with_text, draw_graph, draw_led, draw_text_segments};
 use crate::core::{Machine, Settings};
 use crate::ui::{ColorElement, Crt};
 
-/// Helper function to draw "Not implemented" text
-fn draw_not_implemented(crt: &mut Crt, x: i32, y: i32, caption: &str) {
-    let caption_attr = crt.color(ColorElement::MeterText);
-    let text_attr = crt.color(ColorElement::MeterValueError);
-    let reset_attr = crt.color(ColorElement::ResetColor);
-
-    crt.with_window(|win| {
-        let _ = win.mv(y, x);
-        let _ = win.attrset(caption_attr);
-        let _ = win.addstr(caption);
-        let _ = win.attrset(text_attr);
-        let _ = win.addstr("Not implemented");
-        let _ = win.attrset(reset_attr);
-    });
+/// A resource with a /proc/pressure file
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum PsiResource {
+    Cpu,
+    Io,
+    Irq,
+    Memory,
 }
 
-/// PressureStallCPUSome Meter - PSI some CPU
-#[derive(Debug, Default)]
-pub struct PressureStallCPUSomeMeter {
-    mode: MeterMode,
-}
-
-impl PressureStallCPUSomeMeter {
-    pub fn new() -> Self {
-        Self {
-            mode: MeterMode::Text,
+impl PsiResource {
+    fn file(self) -> &'static str {
+        match self {
+            Self::Cpu => "cpu",
+            Self::Io => "io",
+            Self::Irq => "irq",
+            Self::Memory => "memory",
         }
     }
 }
 
-impl Meter for PressureStallCPUSomeMeter {
-    fn name(&self) -> &'static str {
-        "PressureStallCPUSome"
-    }
-
-    fn caption(&self) -> &str {
-        "PSI some CPU:    "
-    }
-
-    fn update(&mut self, _machine: &Machine) {}
-
-    fn draw(&mut self, crt: &mut Crt, _machine: &Machine, _settings: &Settings, area: MeterArea) {
-        let MeterArea { x, y, .. } = area;
-        draw_not_implemented(crt, x, y, self.caption());
-    }
-
-    fn mode(&self) -> MeterMode {
-        self.mode
-    }
-
-    fn set_mode(&mut self, mode: MeterMode) {
-        self.mode = mode;
-    }
+/// The averages of one line of a pressure file, in percent
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct PsiAverages {
+    ten: f64,
+    sixty: f64,
+    three_hundred: f64,
 }
 
-/// PressureStallIOSome Meter - PSI some IO
-#[derive(Debug, Default)]
-pub struct PressureStallIOSomeMeter {
-    mode: MeterMode,
+/// Both lines of a pressure file, each None when absent (the irq file has
+/// no "some" line) or when the file cannot be read
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct PsiLines {
+    some: Option<PsiAverages>,
+    full: Option<PsiAverages>,
 }
 
-impl PressureStallIOSomeMeter {
-    pub fn new() -> Self {
+impl PsiLines {
+    /// Read /proc/pressure/<resource>; run by the meter background scanner.
+    /// Other systems have no such file (a meter can still come from an
+    /// htoprc copied from Linux), so nothing is read there.
+    pub fn read(resource: PsiResource) -> Self {
+        let text = if cfg!(target_os = "linux") {
+            std::fs::read_to_string(format!("/proc/pressure/{}", resource.file()))
+        } else {
+            Err(std::io::ErrorKind::Unsupported.into())
+        };
+        let text = text.as_deref().unwrap_or("");
         Self {
-            mode: MeterMode::Text,
+            some: parse_pressure(text, false),
+            full: parse_pressure(text, true),
         }
     }
 }
 
-impl Meter for PressureStallIOSomeMeter {
-    fn name(&self) -> &'static str {
-        "PressureStallIOSome"
-    }
-
-    fn caption(&self) -> &str {
-        "PSI some IO:     "
-    }
-
-    fn update(&mut self, _machine: &Machine) {}
-
-    fn draw(&mut self, crt: &mut Crt, _machine: &Machine, _settings: &Settings, area: MeterArea) {
-        let MeterArea { x, y, .. } = area;
-        draw_not_implemented(crt, x, y, self.caption());
-    }
-
-    fn mode(&self) -> MeterMode {
-        self.mode
-    }
-
-    fn set_mode(&mut self, mode: MeterMode) {
-        self.mode = mode;
-    }
+/// Parse the "some" or "full" line of a pressure file, e.g.
+/// `some avg10=0.12 avg60=0.05 avg300=0.01 total=12345`
+fn parse_pressure(text: &str, full: bool) -> Option<PsiAverages> {
+    let kind = if full { "full " } else { "some " };
+    let line = text.lines().find_map(|line| line.strip_prefix(kind))?;
+    let field = |name: &str| {
+        line.split_whitespace()
+            .find_map(|f| f.strip_prefix(name))
+            .and_then(|v| v.parse().ok())
+    };
+    Some(PsiAverages {
+        ten: field("avg10=")?,
+        sixty: field("avg60=")?,
+        three_hundred: field("avg300=")?,
+    })
 }
 
-/// PressureStallIOFull Meter - PSI full IO
-#[derive(Debug, Default)]
-pub struct PressureStallIOFullMeter {
+/// One of the PSI meters C htop offers
+#[derive(Debug)]
+struct PsiMeterInfo {
+    name: &'static str,
+    /// Padded to one width, as C htop
+    caption: &'static str,
+    resource: PsiResource,
+    /// The "full" line (every task stalled) rather than "some" (at least one)
+    full: bool,
+}
+
+const PSI_METERS: [PsiMeterInfo; 6] = [
+    PsiMeterInfo {
+        name: "PressureStallCPUSome",
+        caption: "PSI some CPU:    ",
+        resource: PsiResource::Cpu,
+        full: false,
+    },
+    PsiMeterInfo {
+        name: "PressureStallIOSome",
+        caption: "PSI some IO:     ",
+        resource: PsiResource::Io,
+        full: false,
+    },
+    PsiMeterInfo {
+        name: "PressureStallIOFull",
+        caption: "PSI full IO:     ",
+        resource: PsiResource::Io,
+        full: true,
+    },
+    PsiMeterInfo {
+        name: "PressureStallIRQFull",
+        caption: "PSI full IRQ:    ",
+        resource: PsiResource::Irq,
+        full: true,
+    },
+    PsiMeterInfo {
+        name: "PressureStallMemorySome",
+        caption: "PSI some memory: ",
+        resource: PsiResource::Memory,
+        full: false,
+    },
+    PsiMeterInfo {
+        name: "PressureStallMemoryFull",
+        caption: "PSI full memory: ",
+        resource: PsiResource::Memory,
+        full: true,
+    },
+];
+
+/// One PSI meter
+#[derive(Debug)]
+pub struct PressureStallMeter {
+    info: &'static PsiMeterInfo,
     mode: MeterMode,
+    /// None until the background scanner first reports; then None inside
+    /// when the file is missing or unreadable (shown as "no data", where C
+    /// htop prints "nan%")
+    averages: Option<Option<PsiAverages>>,
+    graph_data: GraphData,
 }
 
-impl PressureStallIOFullMeter {
-    pub fn new() -> Self {
-        Self {
+impl PressureStallMeter {
+    /// The meter with this name, if it is one of the PSI meters
+    pub fn named(name: &str) -> Option<Self> {
+        let info = PSI_METERS.iter().find(|info| info.name == name)?;
+        Some(Self {
+            info,
             mode: MeterMode::Text,
+            averages: None,
+            graph_data: GraphData::new(),
+        })
+    }
+
+    /// The short text bars and LEDs show (C htop's txtBuffer)
+    fn short_text(&self) -> String {
+        match self.averages {
+            Some(Some(a)) => format!(
+                "{} {} {:5.2}% {:5.2}% {:5.2}%",
+                if self.info.full { "full" } else { "some" },
+                self.info.resource.file(),
+                a.ten,
+                a.sixty,
+                a.three_hundred
+            ),
+            Some(None) => "no data".into(),
+            None => "init".into(),
         }
     }
+
+    /// Text mode: the three averages in their own colours
+    fn draw_text(&self, crt: &mut Crt, area: MeterArea) {
+        let segment = |text, attr| TextSegment { text, attr };
+        let label = crt.color(ColorElement::MeterText);
+        let mut texts = Vec::new();
+        let mut segments = vec![segment(self.caption(), label)];
+        match self.averages {
+            Some(Some(a)) => {
+                let colors = [
+                    ColorElement::PressureStallTen,
+                    ColorElement::PressureStallSixty,
+                    ColorElement::PressureStallThreeHundred,
+                ];
+                for (value, color) in [a.ten, a.sixty, a.three_hundred].into_iter().zip(colors) {
+                    texts.push((format!("{value:5.2}% "), crt.color(color)));
+                }
+                segments.extend(texts.iter().map(|(text, attr)| segment(text, *attr)));
+            }
+            Some(None) => {
+                segments.push(segment("no data", crt.color(ColorElement::MeterValueError)));
+            }
+            None => segments.push(segment(
+                "initializing...",
+                crt.color(ColorElement::MeterValue),
+            )),
+        }
+        draw_text_segments(crt, area.x, area.y, &segments);
+    }
 }
 
-impl Meter for PressureStallIOFullMeter {
+impl Meter for PressureStallMeter {
     fn name(&self) -> &'static str {
-        "PressureStallIOFull"
+        self.info.name
     }
 
     fn caption(&self) -> &str {
-        "PSI full IO:     "
+        self.info.caption
     }
 
-    fn update(&mut self, _machine: &Machine) {}
-
-    fn draw(&mut self, crt: &mut Crt, _machine: &Machine, _settings: &Settings, area: MeterArea) {
-        let MeterArea { x, y, .. } = area;
-        draw_not_implemented(crt, x, y, self.caption());
+    fn update(&mut self, _machine: &Machine) {
+        // The file is read by the meter background scanner
     }
 
-    fn mode(&self) -> MeterMode {
-        self.mode
+    fn expensive_data_id(&self) -> Option<MeterDataId> {
+        Some(MeterDataId::Pressure(self.info.resource))
     }
 
-    fn set_mode(&mut self, mode: MeterMode) {
-        self.mode = mode;
-    }
-}
-
-/// PressureStallIRQFull Meter - PSI full IRQ
-#[derive(Debug, Default)]
-pub struct PressureStallIRQFullMeter {
-    mode: MeterMode,
-}
-
-impl PressureStallIRQFullMeter {
-    pub fn new() -> Self {
-        Self {
-            mode: MeterMode::Text,
+    fn merge_expensive_data(&mut self, data: &MeterExpensiveData) {
+        if let MeterExpensiveData::Pressure(lines) = data {
+            self.averages = Some(if self.info.full {
+                lines.full
+            } else {
+                lines.some
+            });
         }
     }
-}
 
-impl Meter for PressureStallIRQFullMeter {
-    fn name(&self) -> &'static str {
-        "PressureStallIRQFull"
-    }
-
-    fn caption(&self) -> &str {
-        "PSI full IRQ:    "
-    }
-
-    fn update(&mut self, _machine: &Machine) {}
-
-    fn draw(&mut self, crt: &mut Crt, _machine: &Machine, _settings: &Settings, area: MeterArea) {
-        let MeterArea { x, y, .. } = area;
-        draw_not_implemented(crt, x, y, self.caption());
-    }
-
-    fn mode(&self) -> MeterMode {
-        self.mode
-    }
-
-    fn set_mode(&mut self, mode: MeterMode) {
-        self.mode = mode;
-    }
-}
-
-/// PressureStallMemorySome Meter - PSI some memory
-#[derive(Debug, Default)]
-pub struct PressureStallMemorySomeMeter {
-    mode: MeterMode,
-}
-
-impl PressureStallMemorySomeMeter {
-    pub fn new() -> Self {
-        Self {
-            mode: MeterMode::Text,
+    fn draw(&mut self, crt: &mut Crt, _machine: &Machine, settings: &Settings, area: MeterArea) {
+        // Only the 10 second average is drawn as a bar or graph: summing
+        // the three would mean nothing (C htop)
+        let ten = self.averages.flatten().map_or(0.0, |a| a.ten);
+        match self.mode {
+            MeterMode::Bar => {
+                let segment = BarSegment {
+                    value: ten,
+                    attr: crt.color(ColorElement::PressureStallTen),
+                };
+                // Bar captions are 3 characters, as C htop
+                let text = self.short_text();
+                draw_bar_with_text(crt, area, "PSI", &[segment], 100.0, &text);
+            }
+            MeterMode::Text => self.draw_text(crt, area),
+            MeterMode::Graph | MeterMode::StackedGraph => {
+                if self.averages.flatten().is_some() {
+                    self.graph_data.record(ten / 100.0, settings.delay * 100);
+                }
+                draw_graph(crt, area, &self.graph_data, self.caption());
+            }
+            MeterMode::Led => draw_led(crt, area, self.caption(), &self.short_text()),
         }
-    }
-}
-
-impl Meter for PressureStallMemorySomeMeter {
-    fn name(&self) -> &'static str {
-        "PressureStallMemorySome"
-    }
-
-    fn caption(&self) -> &str {
-        "PSI some memory: "
-    }
-
-    fn update(&mut self, _machine: &Machine) {}
-
-    fn draw(&mut self, crt: &mut Crt, _machine: &Machine, _settings: &Settings, area: MeterArea) {
-        let MeterArea { x, y, .. } = area;
-        draw_not_implemented(crt, x, y, self.caption());
-    }
-
-    fn mode(&self) -> MeterMode {
-        self.mode
-    }
-
-    fn set_mode(&mut self, mode: MeterMode) {
-        self.mode = mode;
-    }
-}
-
-/// PressureStallMemoryFull Meter - PSI full memory
-#[derive(Debug, Default)]
-pub struct PressureStallMemoryFullMeter {
-    mode: MeterMode,
-}
-
-impl PressureStallMemoryFullMeter {
-    pub fn new() -> Self {
-        Self {
-            mode: MeterMode::Text,
-        }
-    }
-}
-
-impl Meter for PressureStallMemoryFullMeter {
-    fn name(&self) -> &'static str {
-        "PressureStallMemoryFull"
-    }
-
-    fn caption(&self) -> &str {
-        "PSI full memory: "
-    }
-
-    fn update(&mut self, _machine: &Machine) {}
-
-    fn draw(&mut self, crt: &mut Crt, _machine: &Machine, _settings: &Settings, area: MeterArea) {
-        let MeterArea { x, y, .. } = area;
-        draw_not_implemented(crt, x, y, self.caption());
     }
 
     fn mode(&self) -> MeterMode {
@@ -260,220 +266,48 @@ impl Meter for PressureStallMemoryFullMeter {
 mod tests {
     use super::*;
 
-    // PressureStallCPUSomeMeter tests
+    const CPU: &str = "some avg10=1.25 avg60=0.50 avg300=0.10 total=425462370\n\
+                       full avg10=0.00 avg60=0.00 avg300=0.00 total=0\n";
+    const IRQ: &str = "full avg10=2.00 avg60=1.00 avg300=0.50 total=176496304\n";
+
     #[test]
-    fn test_psi_cpu_some_meter_new() {
-        let meter = PressureStallCPUSomeMeter::new();
-        assert_eq!(meter.mode, MeterMode::Text);
+    fn parses_the_some_and_full_lines() {
+        let some = parse_pressure(CPU, false).unwrap();
+        assert_eq!((some.ten, some.sixty, some.three_hundred), (1.25, 0.5, 0.1));
+        assert_eq!(parse_pressure(CPU, true).unwrap().ten, 0.0);
+        // The IRQ file has only a "full" line
+        assert_eq!(parse_pressure(IRQ, true).unwrap().sixty, 1.0);
+        assert_eq!(parse_pressure(IRQ, false), None);
+        assert_eq!(parse_pressure("garbage", false), None);
     }
 
     #[test]
-    fn test_psi_cpu_some_meter_default() {
-        let meter = PressureStallCPUSomeMeter::default();
-        assert_eq!(meter.mode, MeterMode::Bar);
-    }
-
-    #[test]
-    fn test_psi_cpu_some_meter_name() {
-        let meter = PressureStallCPUSomeMeter::new();
-        assert_eq!(meter.name(), "PressureStallCPUSome");
-    }
-
-    #[test]
-    fn test_psi_cpu_some_meter_caption() {
-        let meter = PressureStallCPUSomeMeter::new();
-        assert_eq!(meter.caption(), "PSI some CPU:    ");
-    }
-
-    #[test]
-    fn test_psi_cpu_some_meter_mode() {
-        let mut meter = PressureStallCPUSomeMeter::new();
-        assert_eq!(meter.mode(), MeterMode::Text);
-        meter.set_mode(MeterMode::Bar);
-        assert_eq!(meter.mode(), MeterMode::Bar);
-    }
-
-    // PressureStallIOSomeMeter tests
-    #[test]
-    fn test_psi_io_some_meter_new() {
-        let meter = PressureStallIOSomeMeter::new();
-        assert_eq!(meter.mode, MeterMode::Text);
-    }
-
-    #[test]
-    fn test_psi_io_some_meter_default() {
-        let meter = PressureStallIOSomeMeter::default();
-        assert_eq!(meter.mode, MeterMode::Bar);
-    }
-
-    #[test]
-    fn test_psi_io_some_meter_name() {
-        let meter = PressureStallIOSomeMeter::new();
-        assert_eq!(meter.name(), "PressureStallIOSome");
-    }
-
-    #[test]
-    fn test_psi_io_some_meter_caption() {
-        let meter = PressureStallIOSomeMeter::new();
-        assert_eq!(meter.caption(), "PSI some IO:     ");
-    }
-
-    #[test]
-    fn test_psi_io_some_meter_mode() {
-        let mut meter = PressureStallIOSomeMeter::new();
-        assert_eq!(meter.mode(), MeterMode::Text);
-        meter.set_mode(MeterMode::Bar);
-        assert_eq!(meter.mode(), MeterMode::Bar);
-    }
-
-    // PressureStallIOFullMeter tests
-    #[test]
-    fn test_psi_io_full_meter_new() {
-        let meter = PressureStallIOFullMeter::new();
-        assert_eq!(meter.mode, MeterMode::Text);
-    }
-
-    #[test]
-    fn test_psi_io_full_meter_default() {
-        let meter = PressureStallIOFullMeter::default();
-        assert_eq!(meter.mode, MeterMode::Bar);
-    }
-
-    #[test]
-    fn test_psi_io_full_meter_name() {
-        let meter = PressureStallIOFullMeter::new();
-        assert_eq!(meter.name(), "PressureStallIOFull");
-    }
-
-    #[test]
-    fn test_psi_io_full_meter_caption() {
-        let meter = PressureStallIOFullMeter::new();
-        assert_eq!(meter.caption(), "PSI full IO:     ");
-    }
-
-    #[test]
-    fn test_psi_io_full_meter_mode() {
-        let mut meter = PressureStallIOFullMeter::new();
-        assert_eq!(meter.mode(), MeterMode::Text);
-        meter.set_mode(MeterMode::Bar);
-        assert_eq!(meter.mode(), MeterMode::Bar);
-    }
-
-    // PressureStallIRQFullMeter tests
-    #[test]
-    fn test_psi_irq_full_meter_new() {
-        let meter = PressureStallIRQFullMeter::new();
-        assert_eq!(meter.mode, MeterMode::Text);
-    }
-
-    #[test]
-    fn test_psi_irq_full_meter_default() {
-        let meter = PressureStallIRQFullMeter::default();
-        assert_eq!(meter.mode, MeterMode::Bar);
-    }
-
-    #[test]
-    fn test_psi_irq_full_meter_name() {
-        let meter = PressureStallIRQFullMeter::new();
-        assert_eq!(meter.name(), "PressureStallIRQFull");
-    }
-
-    #[test]
-    fn test_psi_irq_full_meter_caption() {
-        let meter = PressureStallIRQFullMeter::new();
-        assert_eq!(meter.caption(), "PSI full IRQ:    ");
-    }
-
-    #[test]
-    fn test_psi_irq_full_meter_mode() {
-        let mut meter = PressureStallIRQFullMeter::new();
-        assert_eq!(meter.mode(), MeterMode::Text);
-        meter.set_mode(MeterMode::Bar);
-        assert_eq!(meter.mode(), MeterMode::Bar);
-    }
-
-    // PressureStallMemorySomeMeter tests
-    #[test]
-    fn test_psi_memory_some_meter_new() {
-        let meter = PressureStallMemorySomeMeter::new();
-        assert_eq!(meter.mode, MeterMode::Text);
-    }
-
-    #[test]
-    fn test_psi_memory_some_meter_default() {
-        let meter = PressureStallMemorySomeMeter::default();
-        assert_eq!(meter.mode, MeterMode::Bar);
-    }
-
-    #[test]
-    fn test_psi_memory_some_meter_name() {
-        let meter = PressureStallMemorySomeMeter::new();
-        assert_eq!(meter.name(), "PressureStallMemorySome");
-    }
-
-    #[test]
-    fn test_psi_memory_some_meter_caption() {
-        let meter = PressureStallMemorySomeMeter::new();
-        assert_eq!(meter.caption(), "PSI some memory: ");
-    }
-
-    #[test]
-    fn test_psi_memory_some_meter_mode() {
-        let mut meter = PressureStallMemorySomeMeter::new();
-        assert_eq!(meter.mode(), MeterMode::Text);
-        meter.set_mode(MeterMode::Bar);
-        assert_eq!(meter.mode(), MeterMode::Bar);
-    }
-
-    // PressureStallMemoryFullMeter tests
-    #[test]
-    fn test_psi_memory_full_meter_new() {
-        let meter = PressureStallMemoryFullMeter::new();
-        assert_eq!(meter.mode, MeterMode::Text);
-    }
-
-    #[test]
-    fn test_psi_memory_full_meter_default() {
-        let meter = PressureStallMemoryFullMeter::default();
-        assert_eq!(meter.mode, MeterMode::Bar);
-    }
-
-    #[test]
-    fn test_psi_memory_full_meter_name() {
-        let meter = PressureStallMemoryFullMeter::new();
+    fn names_and_captions_match_c_htop() {
+        let meter = PressureStallMeter::named("PressureStallMemoryFull").unwrap();
         assert_eq!(meter.name(), "PressureStallMemoryFull");
-    }
-
-    #[test]
-    fn test_psi_memory_full_meter_caption() {
-        let meter = PressureStallMemoryFullMeter::new();
         assert_eq!(meter.caption(), "PSI full memory: ");
-    }
-
-    #[test]
-    fn test_psi_memory_full_meter_mode() {
-        let mut meter = PressureStallMemoryFullMeter::new();
         assert_eq!(meter.mode(), MeterMode::Text);
-        meter.set_mode(MeterMode::Bar);
-        assert_eq!(meter.mode(), MeterMode::Bar);
+        // Every caption is the same width; C htop has no CPU full meter
+        assert!(PSI_METERS.iter().all(|info| info.caption.len() == 17));
+        assert!(PressureStallMeter::named("PressureStallCPUFull").is_none());
     }
 
-    // Test update functions don't panic
     #[test]
-    fn test_psi_meters_update_does_nothing() {
-        let machine = Machine::default();
-        let mut cpu = PressureStallCPUSomeMeter::new();
-        let mut io_some = PressureStallIOSomeMeter::new();
-        let mut io_full = PressureStallIOFullMeter::new();
-        let mut irq = PressureStallIRQFullMeter::new();
-        let mut mem_some = PressureStallMemorySomeMeter::new();
-        let mut mem_full = PressureStallMemoryFullMeter::new();
-
-        cpu.update(&machine);
-        io_some.update(&machine);
-        io_full.update(&machine);
-        irq.update(&machine);
-        mem_some.update(&machine);
-        mem_full.update(&machine);
+    fn short_text_shows_all_three_averages() {
+        let mut meter = PressureStallMeter::named("PressureStallCPUSome").unwrap();
+        assert_eq!(meter.short_text(), "init");
+        let lines = PsiLines {
+            some: parse_pressure(CPU, false),
+            full: parse_pressure(CPU, true),
+        };
+        meter.merge_expensive_data(&MeterExpensiveData::Pressure(lines));
+        assert_eq!(meter.short_text(), "some cpu  1.25%  0.50%  0.10%");
+        // A file that could not be read
+        let missing = PsiLines {
+            some: None,
+            full: None,
+        };
+        meter.merge_expensive_data(&MeterExpensiveData::Pressure(missing));
+        assert_eq!(meter.short_text(), "no data");
     }
 }

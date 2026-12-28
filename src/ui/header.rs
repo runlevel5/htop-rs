@@ -6,7 +6,9 @@ use super::Crt;
 use super::crt::{A_NORMAL, ColorElement};
 use crate::core::{HeaderLayout, Machine, Settings};
 use crate::meters::MeterArea;
-use crate::meters::meter_bg_scanner::{MeterBackgroundScanner, MeterDataId};
+use crate::meters::meter_bg_scanner::{
+    MeterBackgroundScanner, MeterDataId, MeterDataMap, collect_meter_data_now,
+};
 use crate::meters::{Meter, MeterType};
 
 /// Header containing meters
@@ -30,9 +32,26 @@ pub struct Header {
 
     /// Background scanner for expensive meter data
     bg_scanner: MeterBackgroundScanner,
+
+    /// The latest background data for each kind, kept so that meters
+    /// rebuilt by Setup show it at once
+    bg_data: MeterDataMap,
 }
 
 impl Header {
+    /// Give each meter the latest background data of its kind
+    fn merge_background_results(&mut self) {
+        for column in &mut self.columns {
+            for meter in column {
+                if let Some(id) = meter.expensive_data_id()
+                    && let Some(data) = self.bg_data.get(&id)
+                {
+                    meter.merge_expensive_data(data);
+                }
+            }
+        }
+    }
+
     /// Create a new header
     pub fn new(_machine: &Machine, layout: HeaderLayout, header_margin: bool) -> Self {
         let num_cols = layout.num_columns();
@@ -48,6 +67,7 @@ impl Header {
             pad,
             header_margin,
             bg_scanner: MeterBackgroundScanner::new(),
+            bg_data: MeterDataMap::new(),
         }
     }
 
@@ -137,18 +157,15 @@ impl Header {
     /// 2. Update meters with fast data from Machine (parallel)
     /// 3. Start background scan for expensive meter data
     pub fn update(&mut self, machine: &Machine) {
-        // 1. Merge completed background results from previous frame
+        // 1. Keep the background results that arrived since the last update
         if let Some(bg_results) = self.bg_scanner.try_take_results() {
-            for column in &mut self.columns {
-                for meter in column {
-                    if let Some(id) = meter.expensive_data_id()
-                        && let Some(data) = bg_results.get(&id)
-                    {
-                        meter.merge_expensive_data(data);
-                    }
-                }
-            }
+            // The latest scan replaces what came before: data a collector no
+            // longer returns (a battery that went away) is not kept
+            self.bg_data = bg_results;
         }
+        // Meters get it before their update, so anything they compute from
+        // it is current; meters added since get theirs in step 3
+        self.merge_background_results();
 
         // 2. Update all meters from the already-scanned Machine data. This is a
         // few microseconds of in-memory work, so it runs inline: handing it to
@@ -171,6 +188,21 @@ impl Header {
                 }
             }
         }
+        // Forget data no meter wants, so a meter added again later does not
+        // start from an old reading
+        self.bg_data.retain(|id, _| requested.contains(id));
+        // Cheap data not collected yet (at startup, or a meter just added
+        // in Setup) is read now, so the meter has it on its first frame;
+        // slow data (a subprocess) and later updates come from the background
+        let unseen: Vec<MeterDataId> = requested
+            .iter()
+            .copied()
+            .filter(|id| id.is_cheap() && !self.bg_data.contains_key(id))
+            .collect();
+        if !unseen.is_empty() {
+            self.bg_data.extend(collect_meter_data_now(&unseen));
+        }
+        self.merge_background_results();
         if !requested.is_empty() {
             self.bg_scanner.start_scan(requested);
         }

@@ -5,14 +5,22 @@ use crate::core::{Machine, Settings};
 use crate::ui::Crt;
 
 /// Blank Meter - just empty space
-#[derive(Debug, Default)]
+#[derive(Debug)]
 pub struct BlankMeter {
     mode: MeterMode,
 }
 
+impl Default for BlankMeter {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl BlankMeter {
     pub fn new() -> Self {
-        Self::default()
+        Self {
+            mode: MeterMode::Text, // as C htop
+        }
     }
 }
 
@@ -49,15 +57,13 @@ mod tests {
     #[test]
     fn test_blank_meter_new() {
         let meter = BlankMeter::new();
-        // new() uses default(), which defaults to Bar mode
-        assert_eq!(meter.mode, MeterMode::Bar);
+        assert_eq!(meter.mode, MeterMode::Text);
     }
 
     #[test]
     fn test_blank_meter_default() {
         let meter = BlankMeter::default();
-        // MeterMode::default() is Bar
-        assert_eq!(meter.mode, MeterMode::Bar);
+        assert_eq!(meter.mode, MeterMode::Text);
     }
 
     #[test]
@@ -75,10 +81,10 @@ mod tests {
     #[test]
     fn test_blank_meter_mode() {
         let mut meter = BlankMeter::new();
-        assert_eq!(meter.mode(), MeterMode::Bar);
-
-        meter.set_mode(MeterMode::Text);
         assert_eq!(meter.mode(), MeterMode::Text);
+
+        meter.set_mode(MeterMode::Bar);
+        assert_eq!(meter.mode(), MeterMode::Bar);
 
         meter.set_mode(MeterMode::Graph);
         assert_eq!(meter.mode(), MeterMode::Graph);
@@ -90,6 +96,6 @@ mod tests {
         let machine = Machine::default();
         // Update should not panic and should not change state
         meter.update(&machine);
-        assert_eq!(meter.mode(), MeterMode::Bar);
+        assert_eq!(meter.mode(), MeterMode::Text);
     }
 }

@@ -607,6 +607,18 @@ impl From<crate::core::MeterMode> for MeterMode {
     }
 }
 
+impl From<MeterMode> for crate::core::MeterMode {
+    fn from(mode: MeterMode) -> Self {
+        match mode {
+            MeterMode::Bar => Self::Bar,
+            MeterMode::Text => Self::Text,
+            MeterMode::Graph => Self::Graph,
+            MeterMode::Led => Self::Led,
+            MeterMode::StackedGraph => Self::StackedGraph,
+        }
+    }
+}
+
 /// Meter trait - all meters implement this
 ///
 /// Meters must be `Send` to support parallel updates via rayon.
@@ -740,18 +752,15 @@ impl MeterType {
             "FileDescriptors" => Some(Box::new(FileDescriptorsMeter::new())),
             "GPU" => Some(Box::new(GpuMeter::new())),
             "HugePages" => Some(Box::new(HugePagesMeter::new())),
-            "PressureStallCPUSome" => Some(Box::new(PressureStallCPUSomeMeter::new())),
-            "PressureStallIOSome" => Some(Box::new(PressureStallIOSomeMeter::new())),
-            "PressureStallIOFull" => Some(Box::new(PressureStallIOFullMeter::new())),
-            "PressureStallIRQFull" => Some(Box::new(PressureStallIRQFullMeter::new())),
-            "PressureStallMemorySome" => Some(Box::new(PressureStallMemorySomeMeter::new())),
-            "PressureStallMemoryFull" => Some(Box::new(PressureStallMemoryFullMeter::new())),
             "Zram" => Some(Box::new(ZramMeter::new())),
             "SELinux" => Some(Box::new(SELinuxMeter::new())),
             "Systemd" => Some(Box::new(SystemdMeter::new())),
             "SystemdUser" => Some(Box::new(SystemdUserMeter::new())),
             "ZFSARC" => Some(Box::new(ZfsArcMeter::new())),
             "ZFSCARC" => Some(Box::new(ZfsCompressedArcMeter::new())),
+            name if name.starts_with("PressureStall") => {
+                PressureStallMeter::named(name).map(|meter| Box::new(meter) as Box<dyn Meter>)
+            }
             _ => None,
         }
     }

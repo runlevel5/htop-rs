@@ -8,7 +8,7 @@ described in [IMPROVEMENTS.md](IMPROVEMENTS.md) and
 ## Unimplemented Meters
 
 The following meters have stub implementations that display "Not implemented".
-Total: **15 meters** in 8 files.
+Total: **7 meters** in 5 files.
 
 ### Cross-platform meters (1)
 
@@ -16,20 +16,12 @@ Total: **15 meters** in 8 files.
 |-------|------|-------------|
 | GPU | `gpu_meter.rs` | GPU utilization (requires driver-specific code) |
 
-### Linux-only meters (14)
+### Linux-only meters (6)
 
 | Meter | File | Description |
 |-------|------|-------------|
-| DiskIOTime | `diskio_time_meter.rs` | Disk percent time busy |
 | HugePages | `hugepages_meter.rs` | HugePages memory usage |
-| PressureStallCPUSome | `pressure_stall_meter.rs` | PSI CPU pressure (some) |
-| PressureStallIOSome | `pressure_stall_meter.rs` | PSI I/O pressure (some) |
-| PressureStallIOFull | `pressure_stall_meter.rs` | PSI I/O pressure (full) |
-| PressureStallIRQFull | `pressure_stall_meter.rs` | PSI IRQ pressure |
-| PressureStallMemorySome | `pressure_stall_meter.rs` | PSI memory pressure (some) |
-| PressureStallMemoryFull | `pressure_stall_meter.rs` | PSI memory pressure (full) |
 | Zram | `zram_meter.rs` | Zram compressed memory stats |
-| SELinux | `selinux_meter.rs` | SELinux enforcement state |
 | Systemd | `systemd_meter.rs` | Systemd system state |
 | SystemdUser | `systemd_meter.rs` | Systemd user session state |
 | ZFSARC | `zfs_arc_meter.rs` | ZFS ARC cache statistics |
@@ -37,15 +29,16 @@ Total: **15 meters** in 8 files.
 
 ### Implementation notes
 
-- **PSI meters** require `/proc/pressure/{cpu,io,memory}` (Linux 4.20+, `CONFIG_PSI`)
 - **Systemd meters** require D-Bus or parsing systemctl output
 - **ZFS meters** require `/proc/spl/kstat/zfs/arcstats` (ZFS on Linux)
 - **GPU meter** is complex due to driver-specific interfaces (see GPU metrics section below)
 - **Colours**: every colour comes from a semantic role in `src/ui/palette.rs`.
-  The PSI, ZFS, Zram and HugePages meters need series roles added there (one
-  per segment, like `MemoryColors`), not per-scheme colour assignments. The
-  old `PressureStall*`, `Zfs*`, `Zram*` and `HugePage*` colour elements were
-  removed because nothing used them.
+  The ZFS, Zram and HugePages meters need series roles added there (one per
+  segment, like `MemoryColors`), not per-scheme colour assignments. The old
+  `Zfs*`, `Zram*` and `HugePage*` colour elements were removed because
+  nothing used them. (PSI's three averages use the existing recency roles,
+  `value_strong`, `value` and `value_weak`, as C htop's colours match the
+  load averages' in every scheme.)
 - Slow reads belong in the background scanners (`platform/bg_scanner.rs`,
   `meters/meter_bg_scanner.rs`), which run on the rayon pool. Nothing that
   touches the filesystem should run in a meter's `update()`.

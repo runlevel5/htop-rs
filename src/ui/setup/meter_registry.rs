@@ -323,3 +323,23 @@ pub fn meter_display_name(name: &str, mode: MeterMode) -> String {
 
     format!("{base_name} {mode_str}")
 }
+
+#[cfg(all(test, target_os = "linux"))]
+mod tests {
+    use super::*;
+
+    /// Setup offers exactly the PSI meters the meter code can build
+    #[test]
+    fn offered_psi_meters_can_all_be_built() {
+        let offered: Vec<&str> = LINUX_METERS
+            .iter()
+            .map(|info| info.name)
+            .filter(|name| name.starts_with("PressureStall"))
+            .collect();
+        assert_eq!(offered.len(), 6);
+        for name in offered {
+            let meter = crate::meters::MeterType::create_from_name(name, 0);
+            assert_eq!(meter.map(|m| m.name()), Some(name));
+        }
+    }
+}

@@ -33,7 +33,7 @@ pub struct BatteryMeter {
 impl Default for BatteryMeter {
     fn default() -> Self {
         Self {
-            mode: MeterMode::Bar,
+            mode: MeterMode::Text, // as C htop
             percent: 0.0,
             ac_presence: ACPresence::Unknown,
             available: false,
@@ -80,17 +80,15 @@ impl Meter for BatteryMeter {
     }
 
     fn merge_expensive_data(&mut self, data: &MeterExpensiveData) {
-        // Use match to be future-proof when more variants are added
-        match data {
-            MeterExpensiveData::Battery {
-                percent,
-                ac_presence,
-                available,
-            } => {
-                self.percent = *percent;
-                self.ac_presence = *ac_presence;
-                self.available = *available;
-            }
+        if let MeterExpensiveData::Battery {
+            percent,
+            ac_presence,
+            available,
+        } = data
+        {
+            self.percent = *percent;
+            self.ac_presence = *ac_presence;
+            self.available = *available;
         }
     }
 
@@ -189,7 +187,7 @@ mod tests {
     #[test]
     fn test_battery_meter_new() {
         let meter = BatteryMeter::new();
-        assert_eq!(meter.mode, MeterMode::Bar);
+        assert_eq!(meter.mode, MeterMode::Text);
         assert_eq!(meter.percent, 0.0);
         assert_eq!(meter.ac_presence, ACPresence::Unknown);
         assert!(!meter.available);
@@ -198,7 +196,7 @@ mod tests {
     #[test]
     fn test_battery_meter_default() {
         let meter = BatteryMeter::default();
-        assert_eq!(meter.mode, MeterMode::Bar);
+        assert_eq!(meter.mode, MeterMode::Text);
         assert!(!meter.available);
     }
 
@@ -334,10 +332,10 @@ mod tests {
     #[test]
     fn test_battery_meter_mode() {
         let mut meter = BatteryMeter::new();
-        assert_eq!(meter.mode(), MeterMode::Bar);
-
-        meter.set_mode(MeterMode::Text);
         assert_eq!(meter.mode(), MeterMode::Text);
+
+        meter.set_mode(MeterMode::Bar);
+        assert_eq!(meter.mode(), MeterMode::Bar);
 
         meter.set_mode(MeterMode::Led);
         assert_eq!(meter.mode(), MeterMode::Led);

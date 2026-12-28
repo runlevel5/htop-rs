@@ -543,37 +543,21 @@ const IO_CACHE_DELAY_MS: u64 = 500;
 
 /// Scan disk IO statistics from perfstat
 pub fn scan_disk_io(machine: &mut Machine) {
-    let now_ms = machine.realtime_ms;
-    if machine.disk_io_last_update > 0 && now_ms < machine.disk_io_last_update + IO_CACHE_DELAY_MS {
+    if machine.disk_io_read_recently(IO_CACHE_DELAY_MS) {
         return;
     }
 
     let Some(disk) = perfstat_total(perfstat_disk_total) else {
+        machine.mark_disk_io_unavailable();
         return;
     };
 
-    let read_bytes = disk.rblks * 512;
-    let write_bytes = disk.wblks * 512;
-    let busy_ms = disk.time * 1000 / clock_ticks_per_sec();
-
-    if machine.disk_io_last_update > 0 {
-        let elapsed_ms = now_ms.saturating_sub(machine.disk_io_last_update);
-        if elapsed_ms > 0 {
-            let elapsed = elapsed_ms as f64;
-            let read_delta = read_bytes.saturating_sub(machine.disk_io_read_bytes);
-            let write_delta = write_bytes.saturating_sub(machine.disk_io_write_bytes);
-            let busy_delta = busy_ms.saturating_sub(machine.disk_io_ms_time_spend);
-            machine.disk_io_read_rate = read_delta as f64 * 1000.0 / elapsed;
-            machine.disk_io_write_rate = write_delta as f64 * 1000.0 / elapsed;
-            machine.disk_io_utilization = busy_delta as f64 * 100.0 / elapsed;
-        }
-    }
-
-    machine.disk_io_read_bytes = read_bytes;
-    machine.disk_io_write_bytes = write_bytes;
-    machine.disk_io_ms_time_spend = busy_ms;
-    machine.disk_io_num_disks = disk.number.max(0) as u64;
-    machine.disk_io_last_update = now_ms;
+    machine.record_disk_io_sample(
+        disk.rblks * 512,
+        disk.wblks * 512,
+        disk.time * 1000 / clock_ticks_per_sec(),
+        disk.number.max(0) as u64,
+    );
 }
 
 /// Scan network IO statistics from perfstat, excluding loopback interfaces

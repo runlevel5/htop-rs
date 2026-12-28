@@ -1391,17 +1391,13 @@ const DISK_IO_CACHE_DELAY_MS: u64 = 500;
 /// Scan disk IO statistics using procfs crate
 /// This matches C htop's Platform_getDiskIO behavior
 pub fn scan_disk_io(machine: &mut Machine) {
-    // Rate limiting: only update every DISK_IO_CACHE_DELAY_MS
-    let now_ms = machine.realtime_ms;
-    if machine.disk_io_last_update > 0
-        && now_ms < machine.disk_io_last_update + DISK_IO_CACHE_DELAY_MS
-    {
+    if machine.disk_io_read_recently(DISK_IO_CACHE_DELAY_MS) {
         return;
     }
 
-    let stats = match procfs::diskstats() {
-        Ok(s) => s,
-        Err(_) => return,
+    let Ok(stats) = procfs::diskstats() else {
+        machine.mark_disk_io_unavailable();
+        return;
     };
 
     let mut last_top_disk = String::new();
@@ -1437,36 +1433,8 @@ pub fn scan_disk_io(machine: &mut Machine) {
         num_disks += 1;
     }
 
-    // Multiply sectors by 512 to get bytes (standard sector size)
-    let total_bytes_read = read_sum * 512;
-    let total_bytes_written = write_sum * 512;
-
-    // Calculate rates if we have previous data
-    if machine.disk_io_last_update > 0 {
-        let elapsed_ms = now_ms.saturating_sub(machine.disk_io_last_update);
-        if elapsed_ms > 0 {
-            // Calculate read/write rates in bytes per second
-            let read_delta = total_bytes_read.saturating_sub(machine.disk_io_read_bytes);
-            let write_delta = total_bytes_written.saturating_sub(machine.disk_io_write_bytes);
-            let time_delta = time_spend_sum.saturating_sub(machine.disk_io_ms_time_spend);
-
-            // Rate = bytes_delta * 1000 / elapsed_ms (to get bytes/second)
-            machine.disk_io_read_rate = (read_delta as f64) * 1000.0 / (elapsed_ms as f64);
-            machine.disk_io_write_rate = (write_delta as f64) * 1000.0 / (elapsed_ms as f64);
-
-            // Utilization = 100 * ms_io_delta / elapsed_ms
-            // But we normalize by number of disks since utilization can exceed 100%
-            // when multiple disks are busy
-            machine.disk_io_utilization = (time_delta as f64) * 100.0 / (elapsed_ms as f64);
-        }
-    }
-
-    // Store current values for next iteration
-    machine.disk_io_read_bytes = total_bytes_read;
-    machine.disk_io_write_bytes = total_bytes_written;
-    machine.disk_io_ms_time_spend = time_spend_sum;
-    machine.disk_io_num_disks = num_disks;
-    machine.disk_io_last_update = now_ms;
+    // Sectors are 512 bytes
+    machine.record_disk_io_sample(read_sum * 512, write_sum * 512, time_spend_sum, num_disks);
 }
 
 /// Minimum time between network IO cache updates (in milliseconds)
