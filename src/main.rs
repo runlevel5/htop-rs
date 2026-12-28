@@ -244,22 +244,27 @@ fn main() -> Result<()> {
     if args.no_mouse {
         settings.enable_mouse = false;
     }
-    if args.tree {
-        settings.tree_view = true;
-    }
     if args.highlight_changes.is_some() {
         settings.highlight_changes = true;
         if let Some(Some(delay)) = args.highlight_changes {
             settings.highlight_delay_secs = delay.max(1) as i32;
         }
     }
-    if let Some(ref key) = args.sort_key {
-        if key == "help" {
-            print_sort_keys();
-            return Ok(());
-        }
-        settings.sort_key = core::ProcessField::from_name(key);
+    if args.sort_key.as_deref() == Some("help") {
+        print_sort_keys();
+        return Ok(());
     }
+    let sort_key = match args.sort_key.as_deref() {
+        Some(name) => match core::ProcessField::from_name(name) {
+            Some(field) => Some(field),
+            None => {
+                eprintln!("Error: invalid column \"{}\".", name);
+                std::process::exit(1);
+            }
+        },
+        None => None,
+    };
+    settings.apply_command_line_view(args.tree, sort_key);
     if args.no_function_bar {
         settings.hide_function_bar = 2;
     }

@@ -272,6 +272,21 @@ pub struct ScreenSettings {
 }
 
 impl ScreenSettings {
+    /// Sort by `field` in its default direction, as C htop's
+    /// ScreenSettings_setSortKey: a tree sorted by its own key keeps tree
+    /// view; otherwise the list sort changes and tree view is turned off.
+    pub fn set_sort_key(&mut self, field: ProcessField) {
+        let direction = if field.default_sort_desc() { -1 } else { 1 };
+        if self.tree_view_always_by_pid || !self.tree_view {
+            self.sort_key = field;
+            self.direction = direction;
+            self.tree_view = false;
+        } else {
+            self.tree_sort_key = field;
+            self.tree_direction = direction;
+        }
+    }
+
     /// Create the default "Main" screen
     pub fn main_screen() -> Self {
         #[cfg(target_os = "linux")]
@@ -572,7 +587,9 @@ impl Settings {
         let reader = BufReader::new(file);
 
         // Track config version for legacy format support
-        let mut config_version: u32 = CONFIG_READER_MIN_VERSION;
+        // Configs older than htop 3 have no config_reader_min_version line
+        // and use the legacy format, as C htop assumes
+        let mut config_version: u32 = 0;
         // Track if we found any screen definitions
         let mut found_screens = false;
         // Current screen being parsed (for .sort_key, etc.)
@@ -685,6 +702,18 @@ impl Settings {
                 if key == "fields" && config_version < CONFIG_READER_MIN_VERSION {
                     self.parse_legacy_fields(value);
                     continue;
+                }
+
+                // In the legacy format the global tree settings describe the
+                // first screen; newer configs set them per screen (C htop)
+                if config_version < CONFIG_READER_MIN_VERSION
+                    && let Some(screen) = self.screens.first_mut()
+                {
+                    match key {
+                        "tree_view" => screen.tree_view = value == "1",
+                        "all_branches_collapsed" => screen.all_branches_collapsed = value == "1",
+                        _ => {}
+                    }
                 }
 
                 self.parse_setting(key, value);
@@ -1037,9 +1066,6 @@ impl Settings {
             }
             "all_branches_collapsed" => {
                 self.all_branches_collapsed = value == "1";
-                if !self.screens.is_empty() {
-                    self.screens[0].all_branches_collapsed = value == "1";
-                }
             }
             "cpu_count_from_one" => {
                 // Alternative name used in some configs
@@ -1311,6 +1337,22 @@ impl Settings {
     pub fn current_screen_mut(&mut self) -> &mut ScreenSettings {
         &mut self.screens[self.active_screen]
     }
+
+    /// Apply the -t (tree view) and -s (sort key) command-line options to the
+    /// active screen, as C htop does, so they override its saved settings:
+    /// `-s KEY` means a list sorted by KEY, `-t -s KEY` a tree sorted by KEY.
+    pub fn apply_command_line_view(&mut self, tree: bool, sort_key: Option<ProcessField>) {
+        let screen = self.current_screen_mut();
+        if tree {
+            screen.tree_view = true;
+        }
+        if let Some(field) = sort_key {
+            if !tree {
+                screen.tree_view = false;
+            }
+            screen.set_sort_key(field);
+        }
+    }
 }
 
 // Stub for dirs crate functionality
@@ -1402,6 +1444,108 @@ fn find_config_path() -> Option<ConfigSearchResult> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // ==================== Screen / command-line Tests ====================
+
+    /// Load settings from config text through a temporary htoprc
+    fn load_config(name: &str, text: &str) -> Settings {
+        let path = std::env::temp_dir().join(format!(
+            "htop-rs-test-{}-{}.htoprc",
+            name,
+            std::process::id()
+        ));
+        fs::write(&path, text).unwrap();
+        let mut settings = Settings::new();
+        settings.filename = Some(path.clone());
+        settings.load().unwrap();
+        let _ = fs::remove_file(&path);
+        settings
+    }
+
+    #[test]
+    fn test_screen_definition_sets_columns_and_tree_view() {
+        let settings = load_config(
+            "screen",
+            "config_reader_min_version=3\nscreen:Main=PID STARTTIME Command\n.tree_view=1\n",
+        );
+        let screen = settings.current_screen();
+        assert_eq!(
+            screen.fields,
+            vec![
+                ProcessField::Pid,
+                ProcessField::Starttime,
+                ProcessField::Command
+            ]
+        );
+        assert!(screen.tree_view);
+    }
+
+    #[test]
+    fn test_legacy_tree_view_applies_to_first_screen() {
+        let settings = load_config(
+            "legacy-tree",
+            "config_reader_min_version=2\ntree_view=1\nall_branches_collapsed=1\n",
+        );
+        assert!(settings.current_screen().tree_view);
+        assert!(settings.current_screen().all_branches_collapsed);
+    }
+
+    #[test]
+    fn test_command_line_sort_key_applies_to_active_screen() {
+        let mut settings = Settings::new();
+        settings.apply_command_line_view(false, Some(ProcessField::Pid));
+        let screen = settings.current_screen();
+        assert_eq!(screen.sort_key, ProcessField::Pid);
+        assert_eq!(screen.direction, 1); // PID sorts ascending by default
+    }
+
+    #[test]
+    fn test_command_line_sort_key_without_tree_means_a_list() {
+        let mut settings = Settings::new();
+        settings.current_screen_mut().tree_view = true;
+        settings.apply_command_line_view(false, Some(ProcessField::PercentCpu));
+        let screen = settings.current_screen();
+        assert!(!screen.tree_view);
+        assert_eq!(screen.sort_key, ProcessField::PercentCpu);
+    }
+
+    #[test]
+    fn test_set_sort_key_leaves_an_always_by_pid_tree() {
+        let mut screen = ScreenSettings::main_screen();
+        screen.tree_view = true;
+        screen.tree_view_always_by_pid = true;
+        screen.set_sort_key(ProcessField::PercentMem);
+        assert!(!screen.tree_view);
+        assert_eq!(screen.sort_key, ProcessField::PercentMem);
+    }
+
+    #[test]
+    fn test_config_without_version_is_legacy() {
+        // htop 2.x wrote no config_reader_min_version line
+        let settings = load_config("unversioned", "tree_view=1\n");
+        assert!(settings.current_screen().tree_view);
+    }
+
+    #[test]
+    fn test_global_tree_settings_are_ignored_in_new_configs() {
+        let settings = load_config(
+            "new-global-tree",
+            "config_reader_min_version=3\nscreen:Main=PID Command\n.tree_view=0\ntree_view=1\nall_branches_collapsed=1\n",
+        );
+        let screen = settings.current_screen();
+        assert!(!screen.tree_view);
+        assert!(!screen.all_branches_collapsed);
+    }
+
+    #[test]
+    fn test_command_line_tree_and_sort_key_sort_the_tree() {
+        let mut settings = Settings::new();
+        settings.apply_command_line_view(true, Some(ProcessField::PercentMem));
+        let screen = settings.current_screen();
+        assert!(screen.tree_view);
+        assert_eq!(screen.tree_sort_key, ProcessField::PercentMem);
+        assert_eq!(screen.tree_direction, -1);
+    }
 
     // ==================== MeterMode Tests ====================
 
