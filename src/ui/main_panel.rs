@@ -1700,10 +1700,8 @@ impl MainPanel {
             return false;
         }
 
-        // Check user filter
-        if let Some(filter_uid) = machine.filter_user_id
-            && process.uid != filter_uid
-        {
+        // Check PID (-p) and user (-u) filters
+        if !machine.should_show_process(process) {
             return false;
         }
 

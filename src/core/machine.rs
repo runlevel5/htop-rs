@@ -362,9 +362,10 @@ impl Machine {
 
     /// Check if a process should be shown based on filters
     pub fn should_show_process(&self, process: &Process) -> bool {
-        // Check PID filter
+        // Check PID filter by thread group, like C htop, so the threads of a
+        // listed process are shown too
         if let Some(ref filter) = self.pid_filter
-            && !filter.contains(&(process.pid as u32))
+            && !filter.contains(&(process.tgid as u32))
         {
             return false;
         }
@@ -566,5 +567,43 @@ mod scan_timing_tests {
         assert_eq!(m.monotonic_ms, mono);
         assert_eq!(m.prev_monotonic_ms, prev);
         assert!(m.realtime_ms > 0);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn process(pid: i32, tgid: i32, uid: u32) -> Process {
+        let mut p = Process::new(pid);
+        p.tgid = tgid;
+        p.uid = uid;
+        p
+    }
+
+    #[test]
+    fn pid_filter_shows_listed_processes_and_their_threads() {
+        let mut machine = Machine::new(None);
+        machine.set_pid_filter(vec![100, 200]);
+        assert!(machine.should_show_process(&process(100, 100, 0)));
+        assert!(machine.should_show_process(&process(200, 200, 0)));
+        // A thread of a listed process
+        assert!(machine.should_show_process(&process(101, 100, 0)));
+        assert!(!machine.should_show_process(&process(300, 300, 0)));
+    }
+
+    #[test]
+    fn pid_and_user_filters_both_apply() {
+        let mut machine = Machine::new(Some(1000));
+        machine.set_pid_filter(vec![100, 200]);
+        assert!(machine.should_show_process(&process(100, 100, 1000)));
+        assert!(!machine.should_show_process(&process(200, 200, 0)));
+        assert!(!machine.should_show_process(&process(300, 300, 1000)));
+    }
+
+    #[test]
+    fn no_filters_show_everything() {
+        let machine = Machine::new(None);
+        assert!(machine.should_show_process(&process(1, 1, 0)));
     }
 }
