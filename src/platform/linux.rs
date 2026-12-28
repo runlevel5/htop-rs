@@ -397,11 +397,270 @@ impl Memory {
     }
 }
 
+/// When a scan happens, so a difference is taken only between readings of
+/// consecutive scans: a column that was hidden, or a process not sampled
+/// last time, has no previous reading to compare with
+#[derive(Clone, Copy)]
+struct ScanTime {
+    /// Monotonic time of this scan and the previous one (0 before the first)
+    now_ms: u64,
+    prev_ms: u64,
+}
+
+impl ScanTime {
+    /// Whether a reading taken at `read_ms` came from the previous scan
+    fn is_previous(&self, read_ms: u64) -> bool {
+        read_ms != 0 && read_ms == self.prev_ms && self.now_ms > self.prev_ms
+    }
+
+    fn seconds(&self) -> f64 {
+        self.now_ms.saturating_sub(self.prev_ms) as f64 / 1000.0
+    }
+}
+
+/// I/O and context switches of a process or thread. Each is None when its
+/// columns are hidden, and Some(None) when it could not be read.
+#[derive(Default)]
+struct ActivitySample {
+    io: Option<Option<procfs::process::Io>>,
+    ctxt: Option<Option<u64>>,
+}
+
+impl ActivitySample {
+    /// Read what `plan` asks for from a /proc/PID or /proc/PID/task/TID
+    /// directory
+    fn read(dir: &str, plan: &SamplePlan) -> Self {
+        use procfs::FromRead;
+        Self {
+            io: plan
+                .flags
+                .contains(ScanFlags::IO)
+                .then(|| procfs::process::Io::from_file(format!("{dir}/io")).ok()),
+            ctxt: plan
+                .flags
+                .contains(ScanFlags::CTXT)
+                .then(|| read_context_switches(&format!("{dir}/status"))),
+        }
+    }
+
+    /// Store the readings. Values whose columns were hidden are forgotten,
+    /// so they show as unknown, not stale, when the columns return.
+    fn apply(self, process: &mut Process, time: ScanTime) {
+        match self.io {
+            Some(io) => apply_io(process, io, time),
+            None if process.io_scan_ms != 0 => {
+                apply_io(process, None, time);
+                process.io_scan_ms = 0;
+            }
+            None => {}
+        }
+        match self.ctxt {
+            Some(Some(total)) => apply_ctxt(process, total, time),
+            Some(None) | None => {
+                process.ctxt_switches = 0;
+                process.ctxt_scan_ms = 0;
+            }
+        }
+    }
+}
+
+/// A process or thread whose start time changed is a new one with a reused
+/// ID: its earlier readings must not be compared with the new ones
+fn forget_readings_if_restarted(process: &mut Process, starttime_ctime: i64) {
+    if process.starttime_ctime != starttime_ctime {
+        process.io_scan_ms = 0;
+        process.ctxt_scan_ms = 0;
+    }
+    process.starttime_ctime = starttime_ctime;
+}
+
+/// Store /proc/PID/io, or mark every I/O column N/A when it could not be
+/// read (another user's process, without privileges). Rates need a reading
+/// from the previous scan; until then, or after an unreadable one, they are
+/// unknown.
+fn apply_io(process: &mut Process, io: Option<procfs::process::Io>, time: ScanTime) {
+    let has_previous = time.is_previous(process.io_scan_ms);
+    process.io_scan_ms = time.now_ms;
+    let Some(io) = io else {
+        process.io_rchar = u64::MAX;
+        process.io_wchar = u64::MAX;
+        process.io_syscr = u64::MAX;
+        process.io_syscw = u64::MAX;
+        process.io_read_bytes = u64::MAX;
+        process.io_write_bytes = u64::MAX;
+        process.io_cancelled_write_bytes = u64::MAX;
+        process.io_rate_read_bps = f64::NAN;
+        process.io_rate_write_bps = f64::NAN;
+        return;
+    };
+    let rate = |now: u64, before: u64| {
+        if has_previous && before != u64::MAX {
+            now.saturating_sub(before) as f64 / time.seconds()
+        } else {
+            f64::NAN
+        }
+    };
+    process.io_rate_read_bps = rate(io.read_bytes, process.io_read_bytes);
+    process.io_rate_write_bps = rate(io.write_bytes, process.io_write_bytes);
+    process.io_rchar = io.rchar;
+    process.io_wchar = io.wchar;
+    process.io_syscr = io.syscr;
+    process.io_syscw = io.syscw;
+    process.io_read_bytes = io.read_bytes;
+    process.io_write_bytes = io.write_bytes;
+    process.io_cancelled_write_bytes = io.cancelled_write_bytes;
+}
+
+/// Voluntary plus involuntary context switches from a status file. Only
+/// those two lines are looked at, as C htop's LinuxProcessTable_readCtxtData.
+fn read_context_switches(status_path: &str) -> Option<u64> {
+    parse_context_switches(&std::fs::read_to_string(status_path).ok()?)
+}
+
+fn parse_context_switches(status: &str) -> Option<u64> {
+    let count = |key: &str| {
+        status
+            .lines()
+            .find_map(|line| line.strip_prefix(key))
+            .and_then(|rest| rest.trim().parse::<u64>().ok())
+    };
+    Some(count("voluntary_ctxt_switches:")? + count("nonvoluntary_ctxt_switches:")?)
+}
+
+/// CTXT shows the switches since the previous scan, as C htop; 0 until
+/// there is a reading from the previous scan to compare with
+fn apply_ctxt(process: &mut Process, total: u64, time: ScanTime) {
+    process.ctxt_switches = if time.is_previous(process.ctxt_scan_ms) {
+        total.saturating_sub(process.ctxt_total)
+    } else {
+        0
+    };
+    process.ctxt_total = total;
+    process.ctxt_scan_ms = time.now_ms;
+}
+
+/// Names of controlling terminals, from their device numbers, as C htop's
+/// LinuxProcessTable_updateTtyDevice
+#[derive(Default)]
+struct TtyNames {
+    /// /proc/tty/drivers, read on first use and again before a retry
+    drivers: Option<Vec<TtyDriver>>,
+    names: HashMap<u64, String>,
+    /// Terminals no driver path matched, and when they were last tried
+    misses: HashMap<u64, std::time::Instant>,
+}
+
+/// How long a terminal that could not be named waits before another try
+const TTY_RETRY: std::time::Duration = std::time::Duration::from_secs(10);
+
+/// One line of /proc/tty/drivers: a device path, its major number and the
+/// range of minor numbers it covers
+struct TtyDriver {
+    path: String,
+    major: u32,
+    minors: std::ops::RangeInclusive<u32>,
+}
+
+static TTY_NAMES: std::sync::LazyLock<std::sync::Mutex<TtyNames>> =
+    std::sync::LazyLock::new(Default::default);
+
+/// Major and minor numbers of a device number
+fn split_dev(dev: u64) -> (u32, u32) {
+    (libc::major(dev), libc::minor(dev))
+}
+
+fn parse_tty_drivers(text: &str) -> Vec<TtyDriver> {
+    text.lines()
+        .filter_map(|line| {
+            let mut fields = line.split_whitespace();
+            let path = fields.nth(1)?.to_string();
+            let major = fields.next()?.parse().ok()?;
+            let minors = fields.next()?;
+            let (first, last) = minors.split_once('-').unwrap_or((minors, minors));
+            Some(TtyDriver {
+                path,
+                major,
+                minors: first.parse().ok()?..=last.parse().ok()?,
+            })
+        })
+        .collect()
+}
+
+impl TtyNames {
+    /// The device path of a controlling terminal, None without one. A
+    /// device no driver path matches is shown as /dev/MAJOR:MINOR.
+    fn lookup(&mut self, tty_nr: u64) -> Option<String> {
+        if tty_nr == 0 {
+            return None;
+        }
+        if let Some(name) = self.names.get(&tty_nr) {
+            return Some(name.clone());
+        }
+        let (major, minor) = split_dev(tty_nr);
+        let fallback = || Some(format!("/dev/{major}:{minor}"));
+        let retrying = match self.misses.get(&tty_nr) {
+            Some(tried) if tried.elapsed() < TTY_RETRY => return fallback(),
+            Some(_) => true,
+            None => false,
+        };
+        // A driver loaded since the last read (a USB serial adapter, say)
+        // is only seen by reading the list again
+        if retrying || self.drivers.is_none() {
+            self.drivers = Some(
+                std::fs::read_to_string("/proc/tty/drivers")
+                    .map(|text| parse_tty_drivers(&text))
+                    .unwrap_or_default(),
+            );
+        }
+        let drivers = self.drivers.as_deref().unwrap_or_default();
+        let is_device = |path: &str| {
+            use std::os::unix::fs::MetadataExt;
+            std::fs::metadata(path).is_ok_and(|m| split_dev(m.rdev()) == (major, minor))
+        };
+        let found = drivers
+            .iter()
+            .filter(|d| d.major == major && d.minors.contains(&minor))
+            .find_map(|d| {
+                // A directory of numbered nodes (/dev/pts/3), numbered
+                // nodes (/dev/ttyS1), or a single node (/dev/console).
+                // Nodes are numbered from the range start or, like the
+                // consoles (/dev/tty1 is minor 1 of 1-63), by minor number.
+                let from_start = minor - d.minors.start();
+                std::iter::once(from_start)
+                    .chain((from_start != minor).then_some(minor))
+                    .flat_map(|index| [format!("{}/{index}", d.path), format!("{}{index}", d.path)])
+                    .chain([d.path.clone()])
+                    .find(|path| is_device(path))
+            });
+        match found {
+            Some(name) => {
+                self.misses.remove(&tty_nr);
+                self.names.insert(tty_nr, name.clone());
+                Some(name)
+            }
+            // The node may appear later: try again after TTY_RETRY
+            None => {
+                self.misses.insert(tty_nr, std::time::Instant::now());
+                fallback()
+            }
+        }
+    }
+
+    /// Whether a terminal is shown as MAJOR:MINOR for want of a name, so
+    /// its processes should look it up again
+    fn is_unresolved(&self, tty_nr: u64) -> bool {
+        self.misses.contains_key(&tty_nr)
+    }
+}
+
 /// Which optional reads the sampling phase should perform
 struct SamplePlan {
     flags: ScanFlags,
     update_process_names: bool,
     scan_threads: bool,
+    /// Thread rows are visible, so a process row's own I/O and context
+    /// switches are its main thread's
+    threads_shown: bool,
     page_size_kb: i64,
 }
 
@@ -421,6 +680,7 @@ struct ThreadSample {
     /// The thread's own memory, read only when its process's main thread
     /// has exited; otherwise it shares the process's
     memory: Option<Memory>,
+    activity: ActivitySample,
 }
 
 /// Everything read from /proc for one process.
@@ -433,7 +693,7 @@ struct ProcessSample {
     uid: Option<u32>,
     names: Option<NameSample>,
     cwd: Option<String>,
-    io: Option<procfs::process::Io>,
+    activity: ActivitySample,
     io_priority: Option<i32>,
     memory: Memory,
     threads: Vec<ThreadSample>,
@@ -484,11 +744,6 @@ fn sample_process(
     } else {
         None
     };
-    let io = if plan.flags.contains(ScanFlags::IO) {
-        proc.io().ok()
-    } else {
-        None
-    };
     let io_priority = plan
         .flags
         .contains(ScanFlags::IO_PRIORITY)
@@ -504,6 +759,14 @@ fn sample_process(
     } else {
         Memory::from_statm(&proc.statm().ok()?, plan.page_size_kb)
     };
+    // With thread rows shown, a process row's own I/O and context switches
+    // are its main thread's, as C htop, so threads are not counted twice
+    let activity_dir = if plan.threads_shown && !is_kernel_thread {
+        format!("/proc/{pid}/task/{pid}")
+    } else {
+        format!("/proc/{pid}")
+    };
+    let activity = ActivitySample::read(&activity_dir, plan);
     let threads = if plan.scan_threads && !is_kernel_thread {
         proc.tasks()
             .map(|tasks| {
@@ -514,6 +777,10 @@ fn sample_process(
                         Some(ThreadSample {
                             tid: task.tid,
                             stat: task.stat().ok()?,
+                            activity: ActivitySample::read(
+                                &format!("/proc/{pid}/task/{}", task.tid),
+                                plan,
+                            ),
                             io_priority: plan
                                 .flags
                                 .contains(ScanFlags::IO_PRIORITY)
@@ -538,7 +805,7 @@ fn sample_process(
         uid: proc.uid().ok(),
         names,
         cwd,
-        io,
+        activity,
         io_priority,
         memory,
         threads,
@@ -591,10 +858,13 @@ pub fn scan_processes(machine: &mut Machine) {
     // Get system values needed for calculations
     let ticks_per_second = procfs::ticks_per_second() as f64;
     let time_delta = machine.time_delta_ms() as f64 / 1000.0;
+    let scan_time = ScanTime {
+        now_ms: machine.monotonic_ms,
+        prev_ms: machine.prev_monotonic_ms,
+    };
     let total_mem_kb = machine.total_mem as f64;
     let boot_time = machine.boot_time;
     let page_size = (procfs::page_size() / 1024) as i64;
-
     // Track max values for dynamic column widths
     let mut max_pid: i32 = 0;
     let mut max_uid: u32 = 0;
@@ -611,6 +881,7 @@ pub fn scan_processes(machine: &mut Machine) {
         flags,
         update_process_names: machine.update_process_names,
         scan_threads: !hide_userland_threads || !machine.threads_discovered,
+        threads_shown: !hide_userland_threads,
         page_size_kb: page_size,
     };
     let samples: Vec<ProcessSample> = match procfs::process::all_processes() {
@@ -627,6 +898,10 @@ pub fn scan_processes(machine: &mut Machine) {
         Err(_) => return,
     };
     let sample_phase_done = scan_start.map(|_| std::time::Instant::now());
+
+    let mut tty_names = TTY_NAMES
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
 
     // Phase 2: apply the samples to the process list, sequentially.
     // Borrow the process list and the username cache separately so each
@@ -650,7 +925,12 @@ pub fn scan_processes(machine: &mut Machine) {
         process.ppid = stat.ppid;
         process.pgrp = stat.pgrp;
         process.session = stat.session;
-        process.tty_nr = stat.tty_nr as u64;
+        // tty_nr is a 32-bit device number; do not sign-extend it
+        let tty_nr = stat.tty_nr as u32 as u64;
+        if is_new || process.tty_nr != tty_nr || tty_names.is_unresolved(tty_nr) {
+            process.tty_name = tty_names.lookup(tty_nr);
+        }
+        process.tty_nr = tty_nr;
         process.tpgid = stat.tpgid;
         process.priority = stat.priority;
         process.nice = stat.nice;
@@ -687,7 +967,10 @@ pub fn scan_processes(machine: &mut Machine) {
         }
 
         // Start time
-        process.starttime_ctime = boot_time + (stat.starttime as i64 / ticks_per_second as i64);
+        forget_readings_if_restarted(
+            process,
+            boot_time + (stat.starttime as i64 / ticks_per_second as i64),
+        );
 
         sample.memory.apply(process, total_mem_kb);
 
@@ -725,23 +1008,7 @@ pub fn scan_processes(machine: &mut Machine) {
         process.is_userland_thread = false;
 
         // IO statistics are only read when IO columns are displayed
-        if let Some(io) = sample.io {
-            let prev_read = process.io_read_bytes;
-            let prev_write = process.io_write_bytes;
-
-            process.io_read_bytes = io.read_bytes;
-            process.io_write_bytes = io.write_bytes;
-
-            if !is_new && time_delta > 0.0 {
-                if process.io_read_bytes >= prev_read {
-                    process.io_read_rate = (process.io_read_bytes - prev_read) as f64 / time_delta;
-                }
-                if process.io_write_bytes >= prev_write {
-                    process.io_write_rate =
-                        (process.io_write_bytes - prev_write) as f64 / time_delta;
-                }
-            }
-        }
+        sample.activity.apply(process, scan_time);
 
         // NOTE: deleted libraries, OOM score, cgroup, smaps and autogroup data are
         // handled by the background scanner because they are expensive to read
@@ -833,8 +1100,10 @@ pub fn scan_processes(machine: &mut Machine) {
             }
 
             // Start time
-            thread.starttime_ctime =
-                boot_time + (task_stat.starttime as i64 / ticks_per_second as i64);
+            forget_readings_if_restarted(
+                thread,
+                boot_time + (task_stat.starttime as i64 / ticks_per_second as i64),
+            );
 
             // Threads share their process's address space and memory
             thread_sample
@@ -867,6 +1136,7 @@ pub fn scan_processes(machine: &mut Machine) {
             if let Some(io_priority) = thread_sample.io_priority {
                 thread.io_priority = io_priority;
             }
+            thread_sample.activity.apply(thread, scan_time);
 
             // Track max values
             if tid > max_pid {
@@ -1476,6 +1746,145 @@ pub fn filter_container(cgroup: &str) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn tty_drivers_parse_single_minors_and_ranges() {
+        let drivers = parse_tty_drivers(
+            "/dev/tty             /dev/tty        5       0 system:/dev/tty\n\
+             pty_slave            /dev/pts      136 0-1048575 pty:slave\n",
+        );
+        assert_eq!(drivers.len(), 2);
+        assert_eq!(
+            (drivers[0].path.as_str(), drivers[0].major),
+            ("/dev/tty", 5)
+        );
+        assert_eq!(drivers[0].minors, 0..=0);
+        assert_eq!(drivers[1].minors, 0..=1_048_575);
+    }
+
+    #[test]
+    fn device_numbers_split_into_major_and_minor() {
+        // /proc/PID/stat tty_nr for /dev/pts/3 and /dev/pts/300
+        assert_eq!(split_dev((136 << 8) | 3), (136, 3));
+        assert_eq!(
+            split_dev((136 << 8) | (300 & 0xff) | ((300 & !0xff) << 12)),
+            (136, 300)
+        );
+        assert_eq!(TtyNames::default().lookup(0), None);
+    }
+
+    /// Scans one second apart: the first at 1000 ms
+    fn scan(n: u64) -> ScanTime {
+        ScanTime {
+            now_ms: 1000 * n,
+            prev_ms: 1000 * (n - 1),
+        }
+    }
+
+    #[test]
+    fn hidden_or_unreadable_activity_is_forgotten_not_kept_stale() {
+        let io = procfs::process::Io {
+            rchar: 1,
+            wchar: 2,
+            syscr: 3,
+            syscw: 4,
+            read_bytes: 5,
+            write_bytes: 6,
+            cancelled_write_bytes: 7,
+        };
+        let mut p = Process::new(1);
+        let shown = |io| ActivitySample {
+            io: Some(Some(io)),
+            ctxt: Some(Some(40)),
+        };
+        shown(io).apply(&mut p, scan(1));
+        ActivitySample {
+            io: Some(Some(io)),
+            ctxt: Some(Some(70)),
+        }
+        .apply(&mut p, scan(2));
+        assert_eq!(p.ctxt_switches, 30);
+
+        // Columns hidden: shown again later as unknown, not as old values
+        ActivitySample::default().apply(&mut p, scan(3));
+        assert_eq!((p.io_rchar, p.ctxt_switches), (u64::MAX, 0));
+        assert!(p.io_rate_read_bps.is_nan());
+
+        // A status file that could not be read resets CTXT
+        ActivitySample {
+            io: None,
+            ctxt: Some(Some(90)),
+        }
+        .apply(&mut p, scan(4));
+        ActivitySample {
+            io: None,
+            ctxt: Some(None),
+        }
+        .apply(&mut p, scan(5));
+        assert_eq!((p.ctxt_switches, p.ctxt_scan_ms), (0, 0));
+    }
+
+    #[test]
+    fn a_reused_id_is_not_compared_with_the_old_process() {
+        let mut p = Process::new(1);
+        forget_readings_if_restarted(&mut p, 100);
+        apply_ctxt(&mut p, 50, scan(1));
+        // Same PID, new process started at 105, already at 900 switches
+        forget_readings_if_restarted(&mut p, 105);
+        apply_ctxt(&mut p, 900, scan(2));
+        assert_eq!(p.ctxt_switches, 0);
+    }
+
+    #[test]
+    fn ctxt_counts_switches_between_consecutive_scans() {
+        assert_eq!(
+            parse_context_switches(
+                "Name:\tx\nvoluntary_ctxt_switches:\t7\nnonvoluntary_ctxt_switches:\t3\n"
+            ),
+            Some(10)
+        );
+        let mut p = Process::new(1);
+        apply_ctxt(&mut p, 100, scan(1));
+        assert_eq!(p.ctxt_switches, 0, "no previous reading");
+        apply_ctxt(&mut p, 130, scan(2));
+        assert_eq!(p.ctxt_switches, 30);
+        // Hidden for scans 3 to 9: no burst when shown again
+        apply_ctxt(&mut p, 900, scan(10));
+        assert_eq!(p.ctxt_switches, 0);
+    }
+
+    #[test]
+    fn io_fills_every_counter_and_rates_need_the_previous_scan() {
+        let io = |read_bytes| procfs::process::Io {
+            rchar: 1,
+            wchar: 2,
+            syscr: 3,
+            syscw: 4,
+            read_bytes,
+            write_bytes: 0,
+            cancelled_write_bytes: 5,
+        };
+        let mut p = Process::new(1);
+        apply_io(&mut p, Some(io(1000)), scan(1));
+        assert!(p.io_rate_read_bps.is_nan());
+        assert_eq!(
+            (p.io_rchar, p.io_syscw, p.io_cancelled_write_bytes),
+            (1, 4, 5)
+        );
+        apply_io(&mut p, Some(io(3000)), scan(2));
+        assert_eq!(p.io_rate_read_bps, 2000.0);
+
+        // I/O columns hidden for a while: no rate over the whole gap
+        apply_io(&mut p, Some(io(90_000)), scan(9));
+        assert!(p.io_rate_read_bps.is_nan());
+
+        // Unreadable: every column N/A, and the next rate unknown
+        apply_io(&mut p, None, scan(10));
+        assert_eq!((p.io_rchar, p.io_read_bytes), (u64::MAX, u64::MAX));
+        assert!(p.io_rate_write_bps.is_nan());
+        apply_io(&mut p, Some(io(95_000)), scan(11));
+        assert!(p.io_rate_read_bps.is_nan());
+    }
 
     #[test]
     fn statm_pages_convert_to_kib() {
