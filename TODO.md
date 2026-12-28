@@ -101,19 +101,6 @@ Implement `GpuTime` and `GpuPercent` columns for GPU usage per process.
 
 ## Feature Enhancements
 
-### Locale-aware date/time formatting
-Use system locale for date/time format in DateTime, Date, and Clock meters instead of hardcoded ISO 8601 (`%Y-%m-%d %H:%M:%S`).
-
-- Linux/macOS/FreeBSD: Use `nl_langinfo(D_FMT)` and `nl_langinfo(T_FMT)` via libc to get locale-preferred formats
-  - `D_FMT` - date format string (e.g., `%m/%d/%y` for en_US, `%d/%m/%y` for en_GB)
-  - `T_FMT` - time format string (e.g., `%H:%M:%S`)
-  - `D_T_FMT` - combined date and time format
-- This is POSIX standard, works on all supported platforms
-- Respects `LC_TIME` environment variable
-- Would match behavior of most Unix tools
-
-Note: C htop also uses hardcoded ISO 8601 format, so this would be an enhancement beyond the original.
-
 ### FreeBSD platform support
 Add FreeBSD as a supported platform. This would involve:
 
