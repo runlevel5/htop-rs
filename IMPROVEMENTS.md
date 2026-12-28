@@ -8,12 +8,12 @@ This document outlines intentional improvements and enhancements made in htop-rs
 
 htop-rs implements an asynchronous background scanner that dramatically improves UI responsiveness on Linux by parallelizing expensive `/proc` file reads.
 
-**The problem:** Reading process data from `/proc` involves many system calls. Some are fast (stat, uid), but others are slow (statm, cgroups, smaps, maps). With all columns enabled, a full scan can take ~80ms, causing noticeable UI lag.
+**The problem:** Reading process data from `/proc` involves many system calls. Some are fast (stat, statm, uid), but others are slow (cgroups, smaps, maps). With all columns enabled, a full scan can take ~80ms, causing noticeable UI lag.
 
 **The solution:** htop-rs splits the scan into two phases:
 
-1. **Fast synchronous scan (~17ms):** Basic data needed for display (stat, uid, cmdline, exe)
-2. **Parallel background scan (~4ms):** Expensive data collected asynchronously using rayon's work-stealing thread pool (statm, cgroups, oom_score, smaps, autogroup, secattr, deleted lib detection)
+1. **Fast synchronous scan (~17ms):** Basic data needed for display (stat, statm, uid, cmdline, exe)
+2. **Parallel background scan (~4ms):** Expensive data collected asynchronously using rayon's work-stealing thread pool (cgroups, oom_score, smaps, autogroup, secattr, deleted lib detection)
 
 | Scenario | C htop | htop-rs | Improvement |
 |----------|--------|---------|-------------|
