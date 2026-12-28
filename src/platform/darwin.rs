@@ -135,6 +135,35 @@ struct Eproc {
     _pad3: [u8; 68],       // padding to total size 352
 }
 
+/// Terminal names by device number. devname() is slow (it calls lstat), so
+/// each terminal is looked up once.
+static TTY_NAMES: std::sync::LazyLock<std::sync::Mutex<std::collections::HashMap<i32, String>>> =
+    std::sync::LazyLock::new(Default::default);
+
+/// Path of a controlling terminal, None without one (NODEV) or when
+/// devname() does not know it, as C htop's DarwinProcess_getDevname
+fn tty_name(dev: i32) -> Option<String> {
+    const NODEV: i32 = -1;
+    if dev == NODEV {
+        return None;
+    }
+    let mut names = TTY_NAMES
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    if let Some(name) = names.get(&dev) {
+        return Some(name.clone());
+    }
+    // SAFETY: devname returns a pointer to a static buffer or null; it is
+    // copied before the lock is released, and the scan runs on one thread
+    let name = unsafe { libc::devname(dev, libc::S_IFCHR) };
+    if name.is_null() {
+        return None;
+    }
+    let name = format!("/dev/{}", unsafe { CStr::from_ptr(name) }.to_string_lossy());
+    names.insert(dev, name.clone());
+    Some(name)
+}
+
 /// kinfo_proc structure from sys/sysctl.h
 #[repr(C)]
 struct KinfoProc {
@@ -869,6 +898,12 @@ pub fn scan_processes_with_settings(machine: &mut Machine, update_process_names:
         // Update the existing entry in place, or start a fresh one
         let (process, is_new) = processes.get_or_insert(pid, monotonic_ms);
         let prev_time = process.time;
+
+        let tty_nr = kinfo.kp_eproc.e_tdev as u32 as u64;
+        if is_new || process.tty_nr != tty_nr {
+            process.tty_name = tty_name(kinfo.kp_eproc.e_tdev);
+        }
+        process.tty_nr = tty_nr;
 
         if have_bsd_info {
             // Use proc_pidinfo data (preferred, more detailed)

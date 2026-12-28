@@ -1379,10 +1379,6 @@ pub struct Process {
     pub io_cancelled_write_bytes: u64, // Cancelled write bytes
     pub io_rate_read_bps: f64,         // Read rate in bytes/sec
     pub io_rate_write_bps: f64,        // Write rate in bytes/sec
-    pub io_last_scan_time_ms: u64,     // Last scan time for rate calculation
-    // Legacy aliases for compatibility
-    pub io_read_rate: f64,
-    pub io_write_rate: f64,
 
     // Delay accounting (Linux-specific, requires CONFIG_TASKSTATS)
     pub cpu_delay_percent: f32,    // CPU delay %
@@ -1390,7 +1386,13 @@ pub struct Process {
     pub swapin_delay_percent: f32, // Swapin delay %
 
     // Context switches
+    /// Context switches since the previous refresh (CTXT)
     pub ctxt_switches: u64,
+    /// Context switches since the process started, for the next difference
+    pub ctxt_total: u64,
+    /// Monotonic time of the scans that last read CTXT and /proc/PID/io
+    pub ctxt_scan_ms: u64,
+    pub io_scan_ms: u64,
 
     // CGroup
     pub cgroup: Option<String>,
@@ -1499,13 +1501,13 @@ impl Process {
             io_cancelled_write_bytes: 0,
             io_rate_read_bps: f64::NAN,
             io_rate_write_bps: f64::NAN,
-            io_last_scan_time_ms: 0,
-            io_read_rate: 0.0,
-            io_write_rate: 0.0,
             cpu_delay_percent: f32::NAN,
             blkio_delay_percent: f32::NAN,
             swapin_delay_percent: f32::NAN,
             ctxt_switches: 0,
+            ctxt_total: 0,
+            ctxt_scan_ms: 0,
+            io_scan_ms: 0,
             cgroup: None,
             cgroup_short: None,
             container_short: None,
