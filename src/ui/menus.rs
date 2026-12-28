@@ -29,7 +29,6 @@ fn license_display() -> &'static str {
 }
 
 /// Show help screen (matches C htop actionHelp)
-#[allow(unused_must_use)]
 pub fn show_help(crt: &mut Crt, settings: &Settings) {
     crt.clear();
 

@@ -89,6 +89,8 @@ struct VnodeInfoPath {
 
 impl Default for VnodeInfoPath {
     fn default() -> Self {
+        // SAFETY: both fields are byte arrays, for which all zeroes is valid;
+        // they are too long to derive Default
         unsafe { mem::zeroed() }
     }
 }
@@ -102,6 +104,7 @@ struct ProcVnodePathInfo {
 
 impl Default for ProcVnodePathInfo {
     fn default() -> Self {
+        // SAFETY: both fields are VnodeInfoPath, for which all zeroes is valid
         unsafe { mem::zeroed() }
     }
 }
