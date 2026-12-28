@@ -981,7 +981,7 @@ pub fn scan_processes_with_settings(machine: &mut Machine, update_process_names:
                 && let Ok(path) = CStr::from_bytes_until_nul(&path_buf)
             {
                 let path_str = path.to_string_lossy().to_string();
-                process.exe = Some(path_str);
+                process.set_exe(path_str);
             }
 
             // Get full command line with arguments via KERN_PROCARGS2

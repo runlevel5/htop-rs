@@ -1607,27 +1607,15 @@ impl Process {
         }
     }
 
-    /// Get the basename of the command
-    pub fn get_basename(&self) -> &str {
-        if let Some(ref cmdline) = self.cmdline
-            && self.cmdline_basename_end > self.cmdline_basename_start
-        {
-            return &cmdline[self.cmdline_basename_start..self.cmdline_basename_end];
-        }
-        if let Some(ref comm) = self.comm {
-            return comm.as_str();
-        }
-        "<unknown>"
-    }
-
     /// Get the command starting from the basename (basename + arguments)
     /// This is used when showProgramPath is false - matches C htop behavior
     /// which shows cmdline[cmdlineBasenameStart..] (not just the basename)
     pub fn get_command_from_basename(&self) -> &str {
-        if let Some(ref cmdline) = self.cmdline
-            && self.cmdline_basename_start < cmdline.len()
-        {
-            return &cmdline[self.cmdline_basename_start..];
+        if let Some(cmdline) = self.cmdline.as_deref() {
+            let (start, _) = self.cmdline_basename();
+            if start < cmdline.len() {
+                return &cmdline[start..];
+            }
         }
         // Fallback to get_command behavior
         self.get_command()
@@ -1730,11 +1718,12 @@ impl Process {
         name.unwrap_or(if self.is_kernel_thread { "KTHREAD" } else { "" })
     }
 
-    /// The executable's file name, as the EXE column shows it
+    /// The executable's file name, as the EXE column shows it (from the
+    /// offset set_exe chose, as C htop)
     pub fn exe_basename(&self) -> Option<&str> {
         self.exe
             .as_deref()
-            .map(|exe| exe.rsplit('/').next().unwrap_or(exe))
+            .map(|exe| exe.get(self.exe_basename_offset..).unwrap_or(exe))
     }
 
     /// Read plus write rate. A side that could not be read is left out;
@@ -2058,6 +2047,40 @@ impl Process {
         ) = builder.finish();
     }
 
+    /// The program name's byte range (start, length) in the command line,
+    /// kept within it and on character boundaries; empty without a command
+    /// line, as C htop
+    pub fn cmdline_basename(&self) -> (usize, usize) {
+        let Some(cmdline) = self.cmdline.as_deref() else {
+            return (0, 0);
+        };
+        let start = floor_char_boundary(cmdline, self.cmdline_basename_start);
+        let end = floor_char_boundary(cmdline, self.cmdline_basename_end.max(start));
+        (start, end - start)
+    }
+
+    /// The program name's range as characters (start, length), for the
+    /// display, which counts characters
+    pub fn cmdline_basename_chars(&self) -> (usize, usize) {
+        let (start, len) = self.cmdline_basename();
+        let cmdline = self.cmdline.as_deref().unwrap_or("");
+        (
+            cmdline[..start].chars().count(),
+            cmdline[start..start + len].chars().count(),
+        )
+    }
+
+    /// Store the executable path and where its file name starts, as C
+    /// htop's Process_updateExe: no name offset when the only slash leads
+    /// (/init) or ends the path
+    pub fn set_exe(&mut self, path: String) {
+        self.exe_basename_offset = match path.rfind('/') {
+            Some(slash) if slash > 0 && slash + 1 < path.len() => slash + 1,
+            _ => 0,
+        };
+        self.exe = Some(path);
+    }
+
     /// Basename and command-name colours, thread-specific for threads (as C htop)
     fn command_attrs(&self, params: &CommandStrParams) -> (u32, u32) {
         if self.is_thread() {
@@ -2116,17 +2139,13 @@ impl Process {
     /// off, that name (a renamed thread's, say) is all that is shown.
     fn build_plain_command(&self, builder: &mut CommandBuilder, params: &CommandStrParams) {
         let cmdline = self.cmdline.as_deref().unwrap_or("(zombie)");
-        let basename_start = self.cmdline_basename_start;
-        let basename_len = self.cmdline_basename_end.saturating_sub(basename_start);
+        let (basename_start, basename_len) = self.cmdline_basename();
         let (_, comm_attr) = self.command_attrs(params);
 
         if let Some(comm) = self.comm.as_deref()
             && (params.show_merged_command || (self.is_userland_thread && params.show_thread_names))
             && !comm.is_empty()
-            && !cmdline
-                .get(basename_start..)
-                .unwrap_or("")
-                .starts_with(comm_prefix(comm))
+            && !cmdline[basename_start..].starts_with(comm_prefix(comm))
         {
             builder.mark(0, comm.len(), comm_attr, highlight_flags::COMM);
             builder.push(comm);
@@ -2150,7 +2169,7 @@ impl Process {
         builder.push_cmdline(if params.show_program_path {
             cmdline
         } else {
-            &cmdline[basename_start.min(cmdline.len())..]
+            &cmdline[basename_start..]
         });
     }
 
@@ -2165,39 +2184,43 @@ impl Process {
         comm: &str,
     ) {
         let cmdline = self.cmdline.as_deref().unwrap_or("(zombie)");
-        let basename_start = self.cmdline_basename_start;
+        let (basename_start, _) = self.cmdline_basename();
         let exe_basename_offset = self.exe_basename_offset;
         let exe_basename = &exe[exe_basename_offset..];
         let (_, comm_attr) = self.command_attrs(params);
         let names_shown = !self.is_userland_thread || params.show_thread_names;
 
         let mut comm_in_exe = names_shown && exe_basename.starts_with(comm_prefix(comm));
-        // Set before the strip below can find comm in the exe, so a comm
-        // found that way gets an empty highlight
-        let comm_len_in_exe = if comm_in_exe { exe_basename.len() } else { 0 };
+        let mut comm_len_in_exe = if comm_in_exe { exe_basename.len() } else { 0 };
         let mut comm_in_cmdline = None;
         if !comm_in_exe && self.cmdline.is_some() && params.find_comm_in_cmdline && names_shown {
             comm_in_cmdline = Self::find_comm_in_cmdline(comm, cmdline, basename_start);
         }
 
-        // How much of the command line repeats the exe and is left out
+        // How much of the command line repeats the exe, or a /proc alias
+        // of it, and is left out
         let strip_len = match self.cmdline.as_deref() {
             Some(cl) if params.strip_exe_from_cmdline => {
-                Self::match_cmdline_prefix_with_exe_suffix(
+                match Self::match_cmdline_prefix_with_exe_suffix(
                     cl,
                     basename_start,
                     exe,
                     exe_basename_offset,
                     exe_basename.len(),
-                )
+                ) {
+                    0 => proc_exe_alias_len(cl),
+                    len => len,
+                }
             }
             _ => 0,
         };
         let cmdline_rest = if strip_len > 0 {
             match comm_in_cmdline {
-                // comm was the stripped program name, now shown in the exe
-                Some((start, _)) if start == basename_start => {
+                // comm was the stripped program name, now shown in the exe;
+                // it keeps the length found in the command line, as C htop
+                Some((start, len)) if start == basename_start => {
                     comm_in_exe = true;
+                    comm_len_in_exe = len;
                     comm_in_cmdline = None;
                 }
                 Some((ref mut start, _)) if *start >= strip_len => *start -= strip_len,
@@ -2265,11 +2288,8 @@ impl Process {
         // Case 1: cmdline prefix is an absolute path - must match whole exe
         if cmdline.starts_with('/') {
             let match_len = exe_base_len + exe_base_offset;
-            if cmdline.len() >= match_len && cmdline.starts_with(exe) {
-                let delim = cmdline.chars().nth(match_len).unwrap_or('\0');
-                if delim == '\0' || delim == '\n' || delim == ' ' {
-                    return match_len;
-                }
+            if cmdline.starts_with(exe) && ends_argument(cmdline, match_len) {
+                return match_len;
             }
             return 0;
         }
@@ -2282,30 +2302,26 @@ impl Process {
         while delim_found {
             // Match basename
             let match_len = exe_base_len + cmdline_base_offset;
+            // Compared as bytes: the offsets need not fall on characters
             if cmdline_base_offset < exe_base_offset
-                && cmdline.len() >= cmdline_base_offset + exe_base_len
+                && cmdline.as_bytes().get(cmdline_base_offset..match_len)
+                    == Some(exe_basename.as_bytes())
+                && ends_argument(cmdline, match_len)
             {
-                let cmdline_segment =
-                    &cmdline[cmdline_base_offset..cmdline_base_offset + exe_base_len];
-                if cmdline_segment == exe_basename {
-                    let delim = cmdline.chars().nth(match_len).unwrap_or('\0');
-                    if delim == '\0' || delim == '\n' || delim == ' ' {
-                        // Reverse match the cmdline prefix with exe suffix
-                        let mut i = cmdline_base_offset;
-                        let mut j = exe_base_offset;
-                        let cmdline_bytes = cmdline.as_bytes();
-                        let exe_bytes = exe.as_bytes();
+                // Reverse match the cmdline prefix with exe suffix
+                let mut i = cmdline_base_offset;
+                let mut j = exe_base_offset;
+                let cmdline_bytes = cmdline.as_bytes();
+                let exe_bytes = exe.as_bytes();
 
-                        while i >= 1 && j >= 1 && cmdline_bytes[i - 1] == exe_bytes[j - 1] {
-                            i -= 1;
-                            j -= 1;
-                        }
+                while i >= 1 && j >= 1 && cmdline_bytes[i - 1] == exe_bytes[j - 1] {
+                    i -= 1;
+                    j -= 1;
+                }
 
-                        // Full match with exe suffix being a valid relative path
-                        if i < 1 && j >= 1 && exe_bytes[j - 1] == b'/' {
-                            return match_len;
-                        }
-                    }
+                // Full match with exe suffix being a valid relative path
+                if i < 1 && j >= 1 && exe_bytes[j - 1] == b'/' {
+                    return match_len;
                 }
             }
 
@@ -2450,27 +2466,47 @@ fn comparable_comm(comm: &str) -> (&str, bool) {
     }
 }
 
+/// Whether an argument ends at byte `pos` of a command line: at its end, or
+/// a space or newline
+fn ends_argument(cmdline: &str, pos: usize) -> bool {
+    matches!(cmdline.as_bytes().get(pos), None | Some(b' ' | b'\n'))
+}
+
+/// Length of a /proc/self/exe or /proc/thread-self/exe first argument
+/// (programs that re-exec themselves), which C htop strips like the exe
+fn proc_exe_alias_len(cmdline: &str) -> usize {
+    ["/proc/self/exe", "/proc/thread-self/exe"]
+        .into_iter()
+        .find(|alias| cmdline.starts_with(alias) && ends_argument(cmdline, alias.len()))
+        .map_or(0, str::len)
+}
+
 /// The part of `comm` to look for at the start of a basename: the comparable
 /// name, at most TASK_COMM_LEN - 1 bytes, shortened to a character boundary
 /// so slicing cannot panic.
 fn comm_prefix(comm: &str) -> &str {
     let comm = comparable_comm(comm).0;
-    let mut end = comm.len().min(TASK_COMM_LEN - 1);
-    while !comm.is_char_boundary(end) {
-        end -= 1;
-    }
-    &comm[..end]
+    &comm[..floor_char_boundary(comm, TASK_COMM_LEN - 1)]
 }
 
-/// Builds a merged command string and its highlights
+/// The largest character boundary of `text` at or before byte `pos` (what
+/// str::floor_char_boundary does, which needs a newer Rust than our minimum)
+fn floor_char_boundary(text: &str, pos: usize) -> usize {
+    let mut pos = pos.min(text.len());
+    while !text.is_char_boundary(pos) {
+        pos -= 1;
+    }
+    pos
+}
+
+/// Builds a merged command string and its highlights. Highlights are
+/// recorded as byte ranges of the text and turned into the character ranges
+/// the display uses when the text is complete.
 struct CommandBuilder<'a> {
     text: String,
     highlights: Vec<CmdlineHighlight>,
     separator: &'a str,
     separator_attr: u32,
-    /// Bytes the separators take beyond the one column each is counted as
-    /// (it is multi-byte), taken off highlight offsets
-    mb_mismatch: usize,
 }
 
 impl<'a> CommandBuilder<'a> {
@@ -2480,14 +2516,13 @@ impl<'a> CommandBuilder<'a> {
             highlights: Vec::new(),
             separator,
             separator_attr,
-            mb_mismatch: 0,
         }
     }
 
     /// Highlight `length` bytes starting `offset` bytes after the text so far
     fn mark(&mut self, offset: usize, length: usize, attr: u32, flags: u32) {
         self.highlights.push(CmdlineHighlight {
-            offset: self.text.len() + offset - self.mb_mismatch,
+            offset: self.text.len() + offset,
             length,
             attr,
             flags,
@@ -2499,8 +2534,8 @@ impl<'a> CommandBuilder<'a> {
     }
 
     fn separator(&mut self) {
-        self.mark(0, 1, self.separator_attr, highlight_flags::SEPARATOR);
-        self.mb_mismatch += self.separator.len() - 1;
+        let length = self.separator.len();
+        self.mark(0, length, self.separator_attr, highlight_flags::SEPARATOR);
         self.text.push_str(self.separator);
     }
 
@@ -2510,7 +2545,17 @@ impl<'a> CommandBuilder<'a> {
             .extend(cmdline.chars().map(|c| if c == '\n' { ' ' } else { c }));
     }
 
-    fn finish(self) -> (Option<String>, Vec<CmdlineHighlight>) {
+    /// The text, and its highlights as character ranges. A position inside
+    /// a character counts from that character's start, like the rest of the
+    /// command code.
+    fn finish(mut self) -> (Option<String>, Vec<CmdlineHighlight>) {
+        let text = &self.text;
+        let chars_before = |pos: usize| text[..floor_char_boundary(text, pos)].chars().count();
+        for hl in &mut self.highlights {
+            let start = chars_before(hl.offset);
+            hl.length = chars_before(hl.offset + hl.length) - start;
+            hl.offset = start;
+        }
         (Some(self.text), self.highlights)
     }
 }
@@ -3086,8 +3131,9 @@ mod tests {
             shadow_attr: 8,
         };
         let mut p = Process::new(10);
-        p.exe = exe.map(String::from);
-        p.exe_basename_offset = exe.and_then(|e| e.rfind('/')).map_or(0, |i| i + 1);
+        if let Some(exe) = exe {
+            p.set_exe(exe.into());
+        }
         p.comm = Some(comm.into());
         p.update_cmdline(cmdline.into(), cmdline.find(' ').unwrap_or(cmdline.len()));
         if thread {
@@ -3159,6 +3205,120 @@ mod tests {
             got,
             ("firefox -contentproc".into(), vec![(0, 7, 3, BASENAME)])
         );
+    }
+
+    const MERGED_STRIPPED: [bool; 6] = [true, true, true, true, false, false];
+
+    #[test]
+    fn a_non_ascii_command_line_cannot_crash_the_exe_strip() {
+        // "a" then a 2-byte character: byte 2 is inside it
+        let (text, _) = command_str(
+            Some("/usr/bin/ab"),
+            "ab",
+            "a\u{e9} x",
+            false,
+            MERGED_STRIPPED,
+        );
+        assert!(text.ends_with("a\u{e9} x"), "{text}");
+    }
+
+    #[test]
+    fn non_ascii_paths_are_stripped_and_highlighted_by_character() {
+        let (text, highlights) = command_str(
+            Some("/home/zo\u{eb}/bin/app"),
+            "app",
+            "/home/zo\u{eb}/bin/app --x",
+            false,
+            MERGED_STRIPPED,
+        );
+        assert_eq!(text, "/home/zo\u{eb}/bin/app --x");
+        // "app" is characters 14 to 16, though bytes 15 to 17
+        assert!(highlights.contains(&(14, 3, 1, BASENAME)), "{highlights:?}");
+    }
+
+    #[test]
+    fn a_proc_self_exe_first_argument_is_stripped() {
+        let (text, _) = command_str(
+            Some("/opt/chrome/chrome"),
+            "chrome",
+            "/proc/self/exe --type=renderer",
+            false,
+            [true, false, true, true, false, false],
+        );
+        assert_eq!(text, "chrome --type=renderer");
+    }
+
+    #[test]
+    fn highlights_become_character_ranges() {
+        let mut builder = CommandBuilder::new(16, "\u{2502}", 7);
+        builder.push("\u{e9}");
+        builder.separator();
+        builder.mark(0, 3, 1, BASENAME);
+        builder.push("abc");
+        builder.mark(0, 0, 2, COMM); // empty, at the end
+        let (text, hl) = builder.finish();
+        assert_eq!(text.as_deref(), Some("\u{e9}\u{2502}abc"));
+        let ranges: Vec<_> = hl.iter().map(|h| (h.offset, h.length)).collect();
+        // Separator after the 2-byte é; "abc" after the 3-byte separator
+        assert_eq!(ranges, [(1, 1), (2, 3), (5, 0)]);
+
+        // A position inside a character counts from its start: bytes 1..3
+        // of "éx" (half of é, then x) cover both characters
+        let mut builder = CommandBuilder::new(4, "|", 7);
+        builder.mark(1, 2, 1, BASENAME);
+        builder.push("\u{e9}x");
+        let (_, hl) = builder.finish();
+        assert_eq!((hl[0].offset, hl[0].length), (0, 2));
+    }
+
+    #[test]
+    fn the_exe_column_uses_the_same_name_offset() {
+        let mut p = Process::new(1);
+        p.set_exe("/usr/bin/app".into());
+        assert_eq!(p.exe_basename(), Some("app"));
+        p.set_exe("/init".into());
+        assert_eq!(p.exe_basename(), Some("/init"));
+    }
+
+    #[test]
+    fn exe_name_offset_follows_c_htop() {
+        let offset = |path: &str| {
+            let mut p = Process::new(1);
+            p.set_exe(path.into());
+            p.exe_basename_offset
+        };
+        assert_eq!(offset("/usr/bin/app"), 9);
+        // A leading slash only, or a trailing one: no name offset
+        assert_eq!(offset("/init"), 0);
+        assert_eq!(offset("/opt/dir/"), 0);
+    }
+
+    #[test]
+    fn a_program_name_past_the_command_line_is_ignored() {
+        let mut p = Process::new(10);
+        p.comm = Some("x".into());
+        p.cmdline_basename_end = 5; // left from a command line now gone
+        p.make_command_str(
+            &CommandStrParams {
+                show_merged_command: false,
+                show_program_path: false,
+                find_comm_in_cmdline: false,
+                strip_exe_from_cmdline: false,
+                show_thread_names: false,
+                shadow_dist_path_prefix: false,
+                base_attr: 1,
+                comm_attr: 2,
+                thread_base_attr: 3,
+                thread_comm_attr: 4,
+                del_exe_attr: 5,
+                del_lib_attr: 6,
+                separator_attr: 7,
+                shadow_attr: 8,
+            },
+            "\u{2502}",
+        );
+        assert_eq!(p.merged_command.str_value.as_deref(), Some("(zombie)"));
+        assert!(p.merged_command.highlights.is_empty());
     }
 
     #[test]

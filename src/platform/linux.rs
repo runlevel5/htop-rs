@@ -982,9 +982,7 @@ pub fn scan_processes(machine: &mut Machine) {
                 process.update_cmdline(joined, basename_end);
             }
             if let Some((clean_path, deleted)) = names.exe {
-                // Compute exe_basename_offset (position of basename in exe path)
-                process.exe_basename_offset = clean_path.rfind('/').map(|p| p + 1).unwrap_or(0);
-                process.exe = Some(clean_path);
+                process.set_exe(clean_path);
                 process.exe_deleted = deleted;
             }
         }
