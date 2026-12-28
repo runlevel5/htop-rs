@@ -167,6 +167,22 @@ from C htop's `Process_makeCommandStr` in ways that change ordinary output:
   which the plain command uses; ours does not, so a rewritten argv such as
   `gdm-session-worker [pam/gdm-autologin]` highlights the whole argument.
 
+## Known Issues
+
+Found by reviews in December 2026 and not yet fixed.
+
+- The Setup screen (F2) scans synchronously on the UI's `Machine`, whose
+  `monotonic_ms` and `prev_monotonic_ms` come from the table scanner's
+  snapshot. The scanner's `Machine` has its own `monotonic_origin`, so the
+  first Setup scan mixes two clocks: CPU%, I/O rates and context-switch
+  counts are computed over a wrong interval. Setup should scan with the
+  snapshot's clock, or keep its own previous time.
+- Tree view sorts every process by parent and sort key in `build_tree`, then
+  sorts each sibling group again in `build_tree_branch`. Only the order of
+  the roots and of PID 1's children uses the first sort, so most of that
+  O(n log n) work, string comparisons when sorting by command, is thrown
+  away on every refresh. Sort only the roots there.
+
 ## Verifying Changes
 
 - `HTOP_DEBUG_TIMING=1` prints per-phase tick timings on the UI thread, the
