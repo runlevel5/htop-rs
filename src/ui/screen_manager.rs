@@ -1011,31 +1011,33 @@ impl ScreenManager {
                 let inc_search_active = self.main_panel.inc_search.active;
                 let is_filter = self.main_panel.inc_search.is_filter();
                 let is_search = self.main_panel.inc_search.is_search();
-                let func_bar_click: Option<&dyn Fn(i32) -> Option<i32>> = if inc_search_active {
-                    // Search/filter bar click handler
-                    Some(&|x: i32| {
-                        if is_filter {
-                            // Filter mode: "Enter" "Done  " "Esc" "Clear " ...
-                            if x < 11 {
-                                return Some(KEY_RETURN); // Enter
-                            } else if x < 20 {
-                                return Some(KEY_ESC); // Esc
-                            }
-                        } else if is_search {
-                            // Search mode: "F3" "Next  " "S-F3" "Prev   " "Esc" "Cancel " ...
-                            if x < 8 {
-                                return Some(KEY_F3); // F3 - Next
-                            } else if x < 19 {
-                                return Some(KEY_SF3); // Shift-F3 - Prev
-                            } else if x < 29 {
-                                return Some(KEY_ESC); // Esc - Cancel
-                            }
+                // Search/filter bar click handler
+                let inc_bar_click = |x: i32| {
+                    if is_filter {
+                        // Filter mode: "Enter" "Done  " "Esc" "Clear " ...
+                        if x < 11 {
+                            return Some(KEY_RETURN); // Enter
+                        } else if x < 20 {
+                            return Some(KEY_ESC); // Esc
                         }
-                        None
-                    })
+                    } else if is_search {
+                        // Search mode: "F3" "Next  " "S-F3" "Prev   " "Esc" "Cancel " ...
+                        if x < 8 {
+                            return Some(KEY_F3); // F3 - Next
+                        } else if x < 19 {
+                            return Some(KEY_SF3); // Shift-F3 - Prev
+                        } else if x < 29 {
+                            return Some(KEY_ESC); // Esc - Cancel
+                        }
+                    }
+                    None
+                };
+                let func_bar = &self.main_panel.function_bar;
+                let function_bar_click = |x: i32| func_bar.get_click_key(x);
+                let func_bar_click: Option<&dyn Fn(i32) -> Option<i32>> = if inc_search_active {
+                    Some(&inc_bar_click)
                 } else if show_function_bar {
-                    let func_bar = &self.main_panel.function_bar;
-                    Some(&|x: i32| func_bar.get_click_key(x))
+                    Some(&function_bar_click)
                 } else {
                     None
                 };
@@ -1220,7 +1222,7 @@ impl ScreenManager {
             }
             KEY_HASH => {
                 // '#' - hide/show header meters
-                self.hide_meters.toggle();
+                self.hide_meters = !self.hide_meters;
                 self.layout(crt);
                 return HandlerResult::Redraw;
             }
@@ -1277,7 +1279,7 @@ impl ScreenManager {
                 // Remember currently selected PID before changing filter
                 let selected_pid = self.main_panel.get_selected_pid(machine);
 
-                self.settings.hide_userland_threads.toggle();
+                self.settings.hide_userland_threads = !self.settings.hide_userland_threads;
                 self.settings.changed = true;
                 self.main_panel.invalidate_display_list();
 
@@ -1309,7 +1311,7 @@ impl ScreenManager {
                 } else {
                     // In list view: toggle sort direction
                     screen.direction = -screen.direction;
-                    machine.sort_descending.toggle();
+                    machine.sort_descending = !machine.sort_descending;
                     self.settings.sort_descending = machine.sort_descending;
                     // Sort immediately so the display updates right away
                     let ascending = !machine.sort_descending;
@@ -1326,7 +1328,7 @@ impl ScreenManager {
                 // Remember currently selected PID before changing filter
                 let selected_pid = self.main_panel.get_selected_pid(machine);
 
-                self.settings.hide_kernel_threads.toggle();
+                self.settings.hide_kernel_threads = !self.settings.hide_kernel_threads;
                 self.settings.changed = true;
                 self.main_panel.invalidate_display_list();
 
@@ -1397,7 +1399,7 @@ impl ScreenManager {
             }
             KEY_Z => {
                 // 'Z' - pause/resume process updates
-                self.paused.toggle();
+                self.paused = !self.paused;
                 return HandlerResult::Handled;
             }
             KEY_LC_C => {
@@ -1431,7 +1433,7 @@ impl ScreenManager {
             }
             KEY_LC_M => {
                 // 'm' - toggle merged command (like C htop actionToggleMergedCommand)
-                self.settings.show_merged_command.toggle();
+                self.settings.show_merged_command = !self.settings.show_merged_command;
                 self.settings.changed = true;
                 // Rebuild command strings immediately with new setting
                 let cmd_params = self.build_command_str_params(crt);
@@ -1447,7 +1449,7 @@ impl ScreenManager {
             }
             KEY_LC_P => {
                 // 'p' - Toggle program path (like C htop actionToggleProgramPath)
-                self.settings.show_program_path.toggle();
+                self.settings.show_program_path = !self.settings.show_program_path;
                 self.settings.changed = true;
                 // Rebuild command strings immediately with new setting
                 let cmd_params = self.build_command_str_params(crt);
@@ -1577,7 +1579,7 @@ impl ScreenManager {
     /// Toggle tree view - matches C htop actionToggleTreeView behavior
     fn toggle_tree_view(&mut self, machine: &mut Machine) {
         // Toggle the tree view setting
-        self.settings.tree_view.toggle();
+        self.settings.tree_view = !self.settings.tree_view;
         self.main_panel.tree_view = self.settings.tree_view;
 
         // Also update the screen settings to keep them in sync
@@ -1681,17 +1683,7 @@ impl ScreenManager {
             // Get current nice value
             // Clear errno first, then call getpriority
             // Note: -1 can be a valid nice value, so we check errno after
-            unsafe {
-                // Set errno to 0 before the call
-                #[cfg(target_os = "macos")]
-                {
-                    *libc::__error() = 0;
-                }
-                #[cfg(target_os = "linux")]
-                {
-                    *libc::__errno_location() = 0;
-                }
-            }
+            nix::errno::Errno::clear();
 
             let current_nice = unsafe { libc::getpriority(libc::PRIO_PROCESS, pid as libc::id_t) };
 

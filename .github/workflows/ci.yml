@@ -90,6 +90,60 @@ jobs:
       - name: Build release binary
         run: cargo build --release --target $TARGET
 
+  # Check the oldest supported Rust (rust-version in Cargo.toml) on each
+  # platform, since most platform code only compiles on its own OS
+  msrv:
+    name: MSRV (1.88) - ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # master
+        with:
+          toolchain: "1.88"
+
+      # `+1.88` because rust-toolchain.toml would otherwise select the
+      # development toolchain
+      - name: Check
+        run: cargo +1.88 check --all-targets
+
+  # GitHub has no AIX runners and powerpc64-ibm-aix is a tier 3 target with
+  # no prebuilt std, so build std on a pinned nightly and type-check the AIX
+  # code. This catches cfg gaps and the struct layout assertions in
+  # src/platform/aix.rs, but cannot link or run tests.
+  check-aix:
+    name: Check - AIX (cross)
+    runs-on: ubuntu-latest
+    env:
+      TOOLCHAIN: nightly-2026-08-18
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # master
+        with:
+          toolchain: ${{ env.TOOLCHAIN }}
+          components: rust-src
+
+      - name: Cache cargo registry
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: ${{ runner.os }}-aix-cargo-${{ hashFiles('**/Cargo.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-aix-cargo-
+
+      - name: Check
+        run: cargo +$TOOLCHAIN check -Zbuild-std=std,panic_abort --target powerpc64-ibm-aix --all-targets
+
   clippy:
     name: Clippy
     runs-on: ubuntu-latest

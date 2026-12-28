@@ -142,8 +142,9 @@ impl UsersTable {
             // Try to look up the username
             #[cfg(unix)]
             {
-                if let Some(user) = uzers::get_user_by_uid(uid) {
-                    return user.name().to_string_lossy().to_string();
+                if let Ok(Some(user)) = nix::unistd::User::from_uid(nix::unistd::Uid::from_raw(uid))
+                {
+                    return user.name;
                 }
             }
             // Fall back to UID as string

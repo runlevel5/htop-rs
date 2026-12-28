@@ -1809,7 +1809,7 @@ impl SetupScreen {
                     return HandlerResult::Handled;
                 } else if key == KEY_ENTER_LF || key == KEY_ENTER_CR {
                     // Toggle moving mode (only for Enter, not r/R/F6)
-                    self.meters_moving.toggle();
+                    self.meters_moving = !self.meters_moving;
                     return HandlerResult::Handled;
                 }
             }
@@ -2145,7 +2145,7 @@ impl SetupScreen {
             // Enter - toggle moving mode (disabled when only 1 screen)
             KEY_ENTER | 10 | 13 => {
                 if !single_screen {
-                    self.screens_moving.toggle();
+                    self.screens_moving = !self.screens_moving;
                 }
                 return HandlerResult::Handled;
             }
@@ -2220,7 +2220,7 @@ impl SetupScreen {
             // Enter - toggle moving mode (disabled when only 1 column)
             KEY_ENTER | 10 | 13 => {
                 if !single_column {
-                    self.columns_moving.toggle();
+                    self.columns_moving = !self.columns_moving;
                 }
                 return HandlerResult::Handled;
             }
@@ -3359,7 +3359,7 @@ impl SetupScreen {
                         if focused_col < num_columns {
                             let focused_column_meters = &settings.header_columns[focused_col];
                             if !focused_column_meters.is_empty() {
-                                self.meters_moving.toggle();
+                                self.meters_moving = !self.meters_moving;
                             }
                         }
                         return Some(HandlerResult::Handled);
