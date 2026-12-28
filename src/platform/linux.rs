@@ -310,15 +310,6 @@ pub fn scan_memory(machine: &mut Machine) {
 
 /// Merge expensive data from background scanner into a process
 fn merge_expensive_data(process: &mut Process, data: &LinuxExpensiveData) {
-    if let Some(v) = data.m_share {
-        process.m_share = v;
-    }
-    if let Some(v) = data.m_text {
-        process.m_text = v;
-    }
-    if let Some(v) = data.m_data {
-        process.m_data = v;
-    }
     if let Some(ref v) = data.cgroup {
         process.cgroup = Some(v.clone());
     }
@@ -359,8 +350,7 @@ fn merge_expensive_data(process: &mut Process, data: &LinuxExpensiveData) {
 
 /// Flags that should be handled by background scanner (expensive reads)
 const BG_SCAN_FLAGS: ScanFlags = ScanFlags::from_bits_truncate(
-    ScanFlags::STATM.bits()
-        | ScanFlags::CGROUP.bits()
+    ScanFlags::CGROUP.bits()
         | ScanFlags::OOM.bits()
         | ScanFlags::SMAPS.bits()
         | ScanFlags::AUTOGROUP.bits()
@@ -368,12 +358,51 @@ const BG_SCAN_FLAGS: ScanFlags = ScanFlags::from_bits_truncate(
         | ScanFlags::LRS_FIX.bits(),
 );
 
-/// Scan all processes
+/// statm counts pages; process sizes are kept in KiB
+fn pages_to_kib(pages: u64, page_size_kb: i64) -> i64 {
+    pages as i64 * page_size_kb
+}
+
+/// A process's memory sizes in KiB, from /proc/PID/statm
+#[derive(Debug, Clone, Copy, Default)]
+struct Memory {
+    virt: i64,
+    resident: i64,
+    share: i64,
+    text: i64,
+    data: i64,
+}
+
+impl Memory {
+    fn from_statm(statm: &procfs::process::StatM, page_size_kb: i64) -> Self {
+        Self {
+            virt: pages_to_kib(statm.size, page_size_kb),
+            resident: pages_to_kib(statm.resident, page_size_kb),
+            share: pages_to_kib(statm.shared, page_size_kb),
+            text: pages_to_kib(statm.text, page_size_kb),
+            data: pages_to_kib(statm.data, page_size_kb),
+        }
+    }
+
+    /// Store the sizes, and MEM% of `total_mem_kb`, in a process
+    fn apply(&self, process: &mut Process, total_mem_kb: f64) {
+        process.m_virt = self.virt;
+        process.m_resident = self.resident;
+        process.m_share = self.share;
+        process.m_text = self.text;
+        process.m_data = self.data;
+        if total_mem_kb > 0.0 {
+            process.percent_mem = ((self.resident as f64 / total_mem_kb) * 100.0) as f32;
+        }
+    }
+}
+
 /// Which optional reads the sampling phase should perform
 struct SamplePlan {
     flags: ScanFlags,
     update_process_names: bool,
     scan_threads: bool,
+    page_size_kb: i64,
 }
 
 /// Command line and executable path of a process, read only when needed
@@ -389,6 +418,9 @@ struct ThreadSample {
     tid: i32,
     stat: procfs::process::Stat,
     io_priority: Option<i32>,
+    /// The thread's own memory, read only when its process's main thread
+    /// has exited; otherwise it shares the process's
+    memory: Option<Memory>,
 }
 
 /// Everything read from /proc for one process.
@@ -403,6 +435,7 @@ struct ProcessSample {
     cwd: Option<String>,
     io: Option<procfs::process::Io>,
     io_priority: Option<i32>,
+    memory: Memory,
     threads: Vec<ThreadSample>,
 }
 
@@ -462,7 +495,15 @@ fn sample_process(
         .then(|| get_io_priority(pid));
 
     // Kernel threads (children of kthreadd, PID 2) have no userland tasks
+    // and no memory. Memory comes from statm, as C htop: the RSS in stat is
+    // an approximate per-CPU counter, which statm sums exactly since Linux
+    // 6.16. A process whose statm can't be read has gone, as in C htop.
     let is_kernel_thread = stat.ppid == 2 || pid == 2;
+    let memory = if is_kernel_thread {
+        Memory::default()
+    } else {
+        Memory::from_statm(&proc.statm().ok()?, plan.page_size_kb)
+    };
     let threads = if plan.scan_threads && !is_kernel_thread {
         proc.tasks()
             .map(|tasks| {
@@ -477,6 +518,11 @@ fn sample_process(
                                 .flags
                                 .contains(ScanFlags::IO_PRIORITY)
                                 .then(|| get_io_priority(task.tid)),
+                            // A zombie main thread reports no memory
+                            memory: is_zombie
+                                .then(|| task.read("statm").ok())
+                                .flatten()
+                                .map(|statm| Memory::from_statm(&statm, plan.page_size_kb)),
                         })
                     })
                     .collect()
@@ -494,6 +540,7 @@ fn sample_process(
         cwd,
         io,
         io_priority,
+        memory,
         threads,
     })
 }
@@ -564,6 +611,7 @@ pub fn scan_processes(machine: &mut Machine) {
         flags,
         update_process_names: machine.update_process_names,
         scan_threads: !hide_userland_threads || !machine.threads_discovered,
+        page_size_kb: page_size,
     };
     let samples: Vec<ProcessSample> = match procfs::process::all_processes() {
         Ok(all_procs) => {
@@ -641,14 +689,7 @@ pub fn scan_processes(machine: &mut Machine) {
         // Start time
         process.starttime_ctime = boot_time + (stat.starttime as i64 / ticks_per_second as i64);
 
-        // Memory from stat (pages to KB)
-        process.m_virt = (stat.vsize / 1024) as i64;
-        process.m_resident = (stat.rss as i64) * page_size;
-
-        // Calculate memory percentage
-        if total_mem_kb > 0.0 {
-            process.percent_mem = ((process.m_resident as f64 / total_mem_kb) * 100.0) as f32;
-        }
+        sample.memory.apply(process, total_mem_kb);
 
         // Names were read when the process is new or update_process_names is on
         if let Some(names) = sample.names {
@@ -674,9 +715,6 @@ pub fn scan_processes(machine: &mut Machine) {
             process.uid = uid;
             process.update_user(users_table);
         }
-
-        // NOTE: Memory details from statm (STATM flag) are handled by the background scanner
-        // This includes: m_share, m_text, m_data
 
         // Check for kernel thread (ppid == 2 is kthreadd)
         process.is_kernel_thread = process.ppid == 2 || pid == 2;
@@ -749,8 +787,7 @@ pub fn scan_processes(machine: &mut Machine) {
         let main_cgroup_short = process.cgroup_short.clone();
         let main_container_short = process.container_short.clone();
         let main_m_lib = process.m_lib;
-        let (main_m_share, main_m_text, main_m_data) =
-            (process.m_share, process.m_text, process.m_data);
+        let main_memory = sample.memory;
         let main_uses_deleted_lib = process.uses_deleted_lib;
 
         for thread_sample in sample.threads {
@@ -799,12 +836,11 @@ pub fn scan_processes(machine: &mut Machine) {
             thread.starttime_ctime =
                 boot_time + (task_stat.starttime as i64 / ticks_per_second as i64);
 
-            // Memory (shared with main process, but we read from task stat for consistency)
-            thread.m_virt = (task_stat.vsize / 1024) as i64;
-            thread.m_resident = (task_stat.rss as i64) * page_size;
-            if total_mem_kb > 0.0 {
-                thread.percent_mem = ((thread.m_resident as f64 / total_mem_kb) * 100.0) as f32;
-            }
+            // Threads share their process's address space and memory
+            thread_sample
+                .memory
+                .unwrap_or(main_memory)
+                .apply(thread, total_mem_kb);
 
             // Inherit shared data from main process; the thread keeps its own comm
             thread.uid = main_uid;
@@ -821,10 +857,6 @@ pub fn scan_processes(machine: &mut Machine) {
             inherit(&mut thread.cgroup_short, &main_cgroup_short);
             inherit(&mut thread.container_short, &main_container_short);
             thread.m_lib = main_m_lib;
-            // statm describes the shared address space, as C htop shows
-            thread.m_share = main_m_share;
-            thread.m_text = main_m_text;
-            thread.m_data = main_m_data;
             thread.uses_deleted_lib = main_uses_deleted_lib;
 
             // Mark as userland thread
@@ -906,7 +938,6 @@ pub fn scan_processes(machine: &mut Machine) {
                     pids,
                     flags: bg_flags,
                     check_deleted_libs: machine.check_deleted_libs,
-                    page_size_kb: page_size,
                 },
             );
         }
@@ -1445,6 +1476,13 @@ pub fn filter_container(cgroup: &str) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn statm_pages_convert_to_kib() {
+        // 4 KiB pages (x86) and 64 KiB pages (ppc64le)
+        assert_eq!(pages_to_kib(148, 4), 592);
+        assert_eq!(pages_to_kib(148, 64), 9472);
+    }
 
     fn parse(text: &[u8], want_lib_size: bool) -> MapsInfo {
         parse_maps(text, want_lib_size)

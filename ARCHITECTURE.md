@@ -636,11 +636,11 @@ With all columns enabled, a full scan can take **~80ms on Linux** or **~55ms on 
 htop-rs splits the scan into two phases:
 
 1. **Fast synchronous scan**: Basic data needed for every frame
-   - **Linux**: `/proc/[pid]/stat`, `uid()`, `/proc/[pid]/cmdline`, `/proc/[pid]/exe`
+   - **Linux**: `/proc/[pid]/stat`, `/proc/[pid]/statm` (memory, exact where `stat`'s RSS is approximate), `uid()`, `/proc/[pid]/cmdline`, `/proc/[pid]/exe`
    - **macOS**: `proc_pidinfo(PROC_PIDTBSDINFO)`, basic task info
 
 2. **Parallel background scan** (rayon): Expensive data collected asynchronously
-   - **Linux**: `statm`, `cgroup`, `oom_score`, `smaps_rollup`, `autogroup`, `secattr`, `maps`
+   - **Linux**: `cgroup`, `oom_score`, `smaps_rollup`, `autogroup`, `secattr`, `maps`
    - **macOS**: `proc_pidinfo(PROC_PIDVNODEPATHINFO)` for current working directory
 
 ### Architecture Diagram
@@ -670,7 +670,7 @@ Frame N:
           │ Background Thread (rayon work-stealing pool)
           │ ┌──────────────────────────────────────────────┐
           └─│ Parallel expensive reads                     │
-            │ Linux: statm, cgroups, oom, smaps, etc.      │
+            │ Linux: cgroups, oom, smaps, etc.             │
             │ macOS: proc_pidinfo(PROC_PIDVNODEPATHINFO)   │
             └──────────────────────────────────────────────┘
                               │
