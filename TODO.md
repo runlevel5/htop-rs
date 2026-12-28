@@ -157,9 +157,8 @@ own; they make the code safer or easier to read.
 
 ### Readability
 
-- Very long functions: `write_field` (over 900 lines), `show_strace`, the CPU
-  meter `draw`, `make_command_str` and `handle_key` (400 to 600 lines each).
-  `write_field` splits naturally into one function per field group.
+- Very long functions: `show_strace`, the CPU meter `draw`, `make_command_str`
+  and `handle_key` (400 to 600 lines each).
 
 ## Verifying Changes
 
