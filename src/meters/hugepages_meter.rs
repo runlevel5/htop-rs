@@ -34,7 +34,7 @@ impl Meter for HugePagesMeter {
     }
 
     fn draw(
-        &self,
+        &mut self,
         crt: &mut Crt,
         _machine: &Machine,
         _settings: &Settings,

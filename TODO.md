@@ -164,9 +164,6 @@ own; they make the code safer or easier to read.
   functions carry `allow(too_many_arguments)`. A context struct built once per
   draw, holding the settings flags and colours, would cut them to three or
   four.
-- 45 `RefCell`s in meters exist only because `Meter::draw` takes `&self`
-  while graph meters need to push history. Let `draw` take `&mut self`, or
-  move the history update into `update`.
 - Pedantic clippy flags hundreds of mechanical cleanups (`Self` repetitions,
   inlinable format arguments, long literals without separators, redundant
   closures); one `cargo clippy --fix` pass with those lints enabled is cheap.

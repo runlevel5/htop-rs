@@ -30,7 +30,7 @@ impl Meter for BlankMeter {
     }
 
     fn draw(
-        &self,
+        &mut self,
         _crt: &mut Crt,
         _machine: &Machine,
         _settings: &Settings,

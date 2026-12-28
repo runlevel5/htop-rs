@@ -2,8 +2,6 @@
 //!
 //! Displays disk read/write rates and utilization, matching C htop's DiskIOMeter.
 
-use std::cell::RefCell;
-
 use super::{BarSegment, GraphData, Meter, MeterMode, draw_bar_with_text, draw_graph, draw_led};
 use crate::core::{Machine, Settings};
 use crate::ui::ColorElement;
@@ -38,7 +36,7 @@ pub struct DiskIOMeter {
     /// Number of disks
     num_disks: u64,
     /// Graph data for historical display
-    graph_data: RefCell<GraphData>,
+    graph_data: GraphData,
 }
 
 impl Default for DiskIOMeter {
@@ -57,7 +55,7 @@ impl DiskIOMeter {
             utilization: 0.0,
             utilization_norm: 0.0,
             num_disks: 0,
-            graph_data: RefCell::new(GraphData::new()),
+            graph_data: GraphData::new(),
         }
     }
 
@@ -128,7 +126,7 @@ impl Meter for DiskIOMeter {
     }
 
     fn draw(
-        &self,
+        &mut self,
         crt: &mut Crt,
         _machine: &Machine,
         settings: &Settings,
@@ -252,12 +250,18 @@ impl Meter for DiskIOMeter {
                     let combined = self.read_rate + self.write_rate;
                     let normalized = (combined / MAX_RATE).min(1.0);
 
-                    let mut graph_data = self.graph_data.borrow_mut();
-                    graph_data.record(normalized, settings.delay * 100);
+                    self.graph_data.record(normalized, settings.delay * 100);
                 }
 
-                let graph_data = self.graph_data.borrow();
-                draw_graph(crt, x, y, width, self.height(), &graph_data, self.caption());
+                draw_graph(
+                    crt,
+                    x,
+                    y,
+                    width,
+                    self.height(),
+                    &self.graph_data,
+                    self.caption(),
+                );
             }
             MeterMode::Led => {
                 // Format rate values for LED display

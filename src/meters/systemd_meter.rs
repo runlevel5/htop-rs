@@ -42,7 +42,7 @@ impl Meter for SystemdMeter {
     }
 
     fn draw(
-        &self,
+        &mut self,
         crt: &mut Crt,
         _machine: &Machine,
         _settings: &Settings,
@@ -110,7 +110,7 @@ impl Meter for SystemdUserMeter {
     }
 
     fn draw(
-        &self,
+        &mut self,
         crt: &mut Crt,
         _machine: &Machine,
         _settings: &Settings,

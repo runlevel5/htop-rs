@@ -2,8 +2,6 @@
 
 #![allow(clippy::too_many_arguments)] // Drawing functions naturally have many parameters
 
-use std::cell::RefCell;
-
 use super::{
     BarSegment, CPU_STACKED_GRAPH_SEGMENTS, CpuStackedGraphData, DEFAULT_GRAPH_HEIGHT, GraphData,
     Meter, MeterMode, draw_bar_with_text, draw_cpu_stacked_graph, draw_graph,
@@ -46,14 +44,14 @@ pub struct CpuMeter {
     frequency: f64,
     /// Number of CPUs (cached for height calculation)
     cpu_count: usize,
-    /// Graph data for historical display (RefCell for interior mutability)
+    /// Graph data for historical display
     /// For single CPU/Average modes, only index 0 is used.
     /// For All/Left/Right modes, one entry per CPU in the range.
-    graph_data: RefCell<Vec<GraphData>>,
+    graph_data: Vec<GraphData>,
     /// Stacked graph data for historical display with per-component colors
     /// For single CPU/Average modes, only index 0 is used.
     /// For All/Left/Right modes, one entry per CPU in the range.
-    stacked_graph_data: RefCell<Vec<CpuStackedGraphData>>,
+    stacked_graph_data: Vec<CpuStackedGraphData>,
 }
 
 impl CpuMeter {
@@ -72,8 +70,8 @@ impl CpuMeter {
             iowait: 0.0,
             frequency: 0.0,
             cpu_count: 1,
-            graph_data: RefCell::new(vec![GraphData::new()]),
-            stacked_graph_data: RefCell::new(vec![CpuStackedGraphData::new()]),
+            graph_data: vec![GraphData::new()],
+            stacked_graph_data: vec![CpuStackedGraphData::new()],
         }
     }
 
@@ -516,7 +514,7 @@ impl Meter for CpuMeter {
     }
 
     fn draw(
-        &self,
+        &mut self,
         crt: &mut Crt,
         machine: &Machine,
         settings: &Settings,
@@ -725,11 +723,8 @@ impl Meter for CpuMeter {
                         }
 
                         // Ensure we have enough graph data entries
-                        {
-                            let mut graph_data = self.graph_data.borrow_mut();
-                            while graph_data.len() < num_cpus {
-                                graph_data.push(GraphData::new());
-                            }
+                        if self.graph_data.len() < num_cpus {
+                            self.graph_data.resize_with(num_cpus, GraphData::new);
                         }
 
                         // Calculate layout (column-first like C htop)
@@ -759,14 +754,6 @@ impl Meter for CpuMeter {
 
                                 let normalized = total / 100.0;
 
-                                // Record value in this CPU's graph data
-                                {
-                                    let mut graph_data = self.graph_data.borrow_mut();
-                                    if let Some(gd) = graph_data.get_mut(i) {
-                                        gd.record(normalized, settings.delay * 100);
-                                    }
-                                }
-
                                 // Calculate position in grid
                                 let col = i / nrows;
                                 let row = i % nrows;
@@ -782,8 +769,9 @@ impl Meter for CpuMeter {
                                 };
                                 let caption = format!("{:>3}", display_id);
 
-                                let graph_data = self.graph_data.borrow();
-                                if let Some(gd) = graph_data.get(i) {
+                                // Record this CPU's value, then draw its graph
+                                if let Some(gd) = self.graph_data.get_mut(i) {
+                                    gd.record(normalized, settings.delay * 100);
                                     draw_graph(
                                         crt,
                                         col_x,
@@ -816,16 +804,12 @@ impl Meter for CpuMeter {
                         let normalized = total / 100.0;
 
                         // Record the value in graph data
-                        {
-                            let mut graph_data = self.graph_data.borrow_mut();
-                            if graph_data.is_empty() {
-                                graph_data.push(GraphData::new());
-                            }
-                            graph_data[0].record(normalized, settings.delay * 100);
+                        if self.graph_data.is_empty() {
+                            self.graph_data.push(GraphData::new());
                         }
+                        self.graph_data[0].record(normalized, settings.delay * 100);
 
                         // Draw the graph
-                        let graph_data = self.graph_data.borrow();
                         let caption = match self.selection {
                             CpuSelection::Average => "Avg",
                             CpuSelection::Cpu(_n) => "CPU",
@@ -837,7 +821,7 @@ impl Meter for CpuMeter {
                             y,
                             width,
                             DEFAULT_GRAPH_HEIGHT,
-                            &graph_data[0],
+                            &self.graph_data[0],
                             caption,
                         );
                     }
@@ -959,11 +943,9 @@ impl Meter for CpuMeter {
                         }
 
                         // Ensure we have enough stacked graph data entries
-                        {
-                            let mut stacked_graph_data = self.stacked_graph_data.borrow_mut();
-                            while stacked_graph_data.len() < num_cpus {
-                                stacked_graph_data.push(CpuStackedGraphData::new());
-                            }
+                        if self.stacked_graph_data.len() < num_cpus {
+                            self.stacked_graph_data
+                                .resize_with(num_cpus, CpuStackedGraphData::new);
                         }
 
                         // Calculate layout (column-first like C htop)
@@ -987,15 +969,6 @@ impl Meter for CpuMeter {
                                     cpu.iowait_percent,
                                 ];
 
-                                // Record value in this CPU's stacked graph data
-                                {
-                                    let mut stacked_graph_data =
-                                        self.stacked_graph_data.borrow_mut();
-                                    if let Some(sgd) = stacked_graph_data.get_mut(i) {
-                                        sgd.record(segments, settings.delay * 100);
-                                    }
-                                }
-
                                 // Calculate position in grid
                                 let col = i / nrows;
                                 let row = i % nrows;
@@ -1011,8 +984,9 @@ impl Meter for CpuMeter {
                                 };
                                 let caption = format!("{:>3}", display_id);
 
-                                let stacked_graph_data = self.stacked_graph_data.borrow();
-                                if let Some(sgd) = stacked_graph_data.get(i) {
+                                // Record this CPU's values, then draw its graph
+                                if let Some(sgd) = self.stacked_graph_data.get_mut(i) {
+                                    sgd.record(segments, settings.delay * 100);
                                     draw_cpu_stacked_graph(
                                         crt,
                                         col_x,
@@ -1041,16 +1015,12 @@ impl Meter for CpuMeter {
                         ];
 
                         // Record the value in stacked graph data
-                        {
-                            let mut stacked_graph_data = self.stacked_graph_data.borrow_mut();
-                            if stacked_graph_data.is_empty() {
-                                stacked_graph_data.push(CpuStackedGraphData::new());
-                            }
-                            stacked_graph_data[0].record(segments, settings.delay * 100);
+                        if self.stacked_graph_data.is_empty() {
+                            self.stacked_graph_data.push(CpuStackedGraphData::new());
                         }
+                        self.stacked_graph_data[0].record(segments, settings.delay * 100);
 
                         // Draw the stacked graph
-                        let stacked_graph_data = self.stacked_graph_data.borrow();
                         let caption = match self.selection {
                             CpuSelection::Average => "Avg",
                             CpuSelection::Cpu(n) => {
@@ -1067,7 +1037,7 @@ impl Meter for CpuMeter {
                                     y,
                                     width,
                                     DEFAULT_GRAPH_HEIGHT,
-                                    &stacked_graph_data[0],
+                                    &self.stacked_graph_data[0],
                                     &format!("{:>3}", display_id),
                                     &segment_colors,
                                 );
@@ -1080,7 +1050,7 @@ impl Meter for CpuMeter {
                             y,
                             width,
                             DEFAULT_GRAPH_HEIGHT,
-                            &stacked_graph_data[0],
+                            &self.stacked_graph_data[0],
                             caption,
                             &segment_colors,
                         );

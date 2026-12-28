@@ -34,7 +34,7 @@ impl Meter for ZfsArcMeter {
     }
 
     fn draw(
-        &self,
+        &mut self,
         crt: &mut Crt,
         _machine: &Machine,
         _settings: &Settings,
@@ -94,7 +94,7 @@ impl Meter for ZfsCompressedArcMeter {
     }
 
     fn draw(
-        &self,
+        &mut self,
         crt: &mut Crt,
         _machine: &Machine,
         _settings: &Settings,

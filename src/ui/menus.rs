@@ -303,7 +303,7 @@ pub fn show_help(crt: &mut Crt, settings: &Settings) {
 /// Context for kill menu
 pub struct KillMenuContext<'a> {
     pub main_panel: &'a mut MainPanel,
-    pub header: &'a Header,
+    pub header: &'a mut Header,
     pub settings: &'a Settings,
     pub hide_meters: bool,
 }
@@ -537,7 +537,7 @@ pub fn send_signal(pid: i32, signal: i32) {
 /// Context for sort menu
 pub struct SortMenuContext<'a> {
     pub main_panel: &'a mut MainPanel,
-    pub header: &'a Header,
+    pub header: &'a mut Header,
     pub settings: &'a Settings,
     pub hide_meters: bool,
 }
@@ -617,7 +617,7 @@ pub fn show_sort_menu(
 /// Context for user menu
 pub struct UserMenuContext<'a> {
     pub main_panel: &'a mut MainPanel,
-    pub header: &'a Header,
+    pub header: &'a mut Header,
     pub settings: &'a Settings,
     pub hide_meters: bool,
 }

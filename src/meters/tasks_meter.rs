@@ -1,7 +1,5 @@
 //! Tasks Meter
 
-use std::cell::RefCell;
-
 use super::{
     BarSegment, GraphData, Meter, MeterMode, TASKS_STACKED_GRAPH_SEGMENTS, TasksStackedGraphData,
     TextSegment, draw_bar_with_text, draw_graph_self_scaling, draw_tasks_stacked_graph,
@@ -32,10 +30,10 @@ pub struct TasksMeter {
     kernel_threads: u32,
     /// Total tasks including threads (for bar/graph total)
     total_all: u32,
-    /// Graph data for historical display (RefCell for interior mutability)
-    graph_data: RefCell<GraphData>,
+    /// Graph data for historical display
+    graph_data: GraphData,
     /// Stacked graph data for StackedGraph mode
-    stacked_graph_data: RefCell<TasksStackedGraphData>,
+    stacked_graph_data: TasksStackedGraphData,
 }
 
 impl Default for TasksMeter {
@@ -47,8 +45,8 @@ impl Default for TasksMeter {
             userland_threads: 0,
             kernel_threads: 0,
             total_all: 0,
-            graph_data: RefCell::new(GraphData::new()),
-            stacked_graph_data: RefCell::new(TasksStackedGraphData::new()),
+            graph_data: GraphData::new(),
+            stacked_graph_data: TasksStackedGraphData::new(),
         }
     }
 }
@@ -81,7 +79,7 @@ impl Meter for TasksMeter {
     }
 
     fn draw(
-        &self,
+        &mut self,
         crt: &mut Crt,
         _machine: &Machine,
         settings: &Settings,
@@ -202,14 +200,10 @@ impl Meter for TasksMeter {
                         as f64;
 
                 // Record the raw value (not normalized) for self-scaling
-                {
-                    let mut graph_data = self.graph_data.borrow_mut();
-                    graph_data.record_raw(sum, settings.delay * 100);
-                }
+                self.graph_data.record_raw(sum, settings.delay * 100);
 
                 // Draw the self-scaling graph
-                let graph_data = self.graph_data.borrow();
-                draw_graph_self_scaling(crt, x, y, width, self.height(), &graph_data, "Tsk");
+                draw_graph_self_scaling(crt, x, y, width, self.height(), &self.graph_data, "Tsk");
             }
             MeterMode::Led => {
                 // LED mode: same format as Text mode (C htop uses display function for LED)
@@ -232,10 +226,8 @@ impl Meter for TasksMeter {
                 ];
 
                 // Record the values in stacked graph data
-                {
-                    let mut stacked_graph_data = self.stacked_graph_data.borrow_mut();
-                    stacked_graph_data.record(segments, settings.delay * 100);
-                }
+                self.stacked_graph_data
+                    .record(segments, settings.delay * 100);
 
                 // Get segment colors (matching C htop TasksMeter_attributes order)
                 let segment_colors: [u32; TASKS_STACKED_GRAPH_SEGMENTS] = [
@@ -246,14 +238,13 @@ impl Meter for TasksMeter {
                 ];
 
                 // Draw the stacked graph
-                let stacked_graph_data = self.stacked_graph_data.borrow();
                 draw_tasks_stacked_graph(
                     crt,
                     x,
                     y,
                     width,
                     self.height(),
-                    &stacked_graph_data,
+                    &self.stacked_graph_data,
                     "Tsk",
                     &segment_colors,
                 );

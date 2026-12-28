@@ -1,7 +1,5 @@
 //! Memory Meter
 
-use std::cell::RefCell;
-
 use super::{
     BarSegment, GraphData, Meter, MeterMode, STACKED_GRAPH_SEGMENTS, StackedGraphData, TextSegment,
     draw_bar_with_text, draw_graph, draw_stacked_graph, draw_text_segments, human_unit,
@@ -28,11 +26,11 @@ pub struct MemoryMeter {
     cache: f64,
     available: f64,
     total: f64,
-    /// Graph data for historical display (RefCell for interior mutability)
-    graph_data: RefCell<GraphData>,
+    /// Graph data for historical display
+    graph_data: GraphData,
     /// Stacked graph data for StackedGraph mode
     /// Segments: [used, shared, compressed, buffers, cache]
-    stacked_graph_data: RefCell<StackedGraphData>,
+    stacked_graph_data: StackedGraphData,
 }
 
 impl Default for MemoryMeter {
@@ -52,8 +50,8 @@ impl MemoryMeter {
             cache: 0.0,
             available: 0.0,
             total: 0.0,
-            graph_data: RefCell::new(GraphData::new()),
-            stacked_graph_data: RefCell::new(StackedGraphData::new()),
+            graph_data: GraphData::new(),
+            stacked_graph_data: StackedGraphData::new(),
         }
     }
 }
@@ -78,7 +76,7 @@ impl Meter for MemoryMeter {
     }
 
     fn draw(
-        &self,
+        &mut self,
         crt: &mut Crt,
         _machine: &Machine,
         settings: &Settings,
@@ -287,14 +285,10 @@ impl Meter for MemoryMeter {
                 };
 
                 // Record the value in graph data
-                {
-                    let mut graph_data = self.graph_data.borrow_mut();
-                    graph_data.record(normalized, settings.delay * 100);
-                }
+                self.graph_data.record(normalized, settings.delay * 100);
 
                 // Draw the graph
-                let graph_data = self.graph_data.borrow();
-                draw_graph(crt, x, y, width, self.height(), &graph_data, "Mem");
+                draw_graph(crt, x, y, width, self.height(), &self.graph_data, "Mem");
             }
             MeterMode::StackedGraph => {
                 // Calculate memory usage segments as percentages (normalized to 0.0-1.0)
@@ -312,10 +306,8 @@ impl Meter for MemoryMeter {
                 };
 
                 // Record the values in stacked graph data
-                {
-                    let mut stacked_graph_data = self.stacked_graph_data.borrow_mut();
-                    stacked_graph_data.record(segments, settings.delay * 100);
-                }
+                self.stacked_graph_data
+                    .record(segments, settings.delay * 100);
 
                 // Get segment colors
                 let segment_colors: [u32; STACKED_GRAPH_SEGMENTS] = [
@@ -327,14 +319,13 @@ impl Meter for MemoryMeter {
                 ];
 
                 // Draw the stacked graph
-                let stacked_graph_data = self.stacked_graph_data.borrow();
                 draw_stacked_graph(
                     crt,
                     x,
                     y,
                     width,
                     self.height(),
-                    &stacked_graph_data,
+                    &self.stacked_graph_data,
                     "Mem",
                     &segment_colors,
                 );

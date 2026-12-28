@@ -4,8 +4,6 @@
 //! This is a simplified version of DiskIOMeter that focuses only on transfer rates,
 //! without utilization percentage.
 
-use std::cell::RefCell;
-
 use super::{GraphData, Meter, MeterMode, draw_bar, draw_graph, draw_led};
 use crate::core::{Machine, Settings};
 use crate::ui::{ColorElement, Crt};
@@ -33,7 +31,7 @@ pub struct DiskIORateMeter {
     /// Cached write rate in bytes per second
     write_rate: f64,
     /// Graph data for historical display
-    graph_data: RefCell<GraphData>,
+    graph_data: GraphData,
 }
 
 impl Default for DiskIORateMeter {
@@ -49,7 +47,7 @@ impl DiskIORateMeter {
             status: RateStatus::Init,
             read_rate: 0.0,
             write_rate: 0.0,
-            graph_data: RefCell::new(GraphData::new()),
+            graph_data: GraphData::new(),
         }
     }
 
@@ -109,7 +107,7 @@ impl Meter for DiskIORateMeter {
     }
 
     fn draw(
-        &self,
+        &mut self,
         crt: &mut Crt,
         _machine: &Machine,
         settings: &Settings,
@@ -233,12 +231,18 @@ impl Meter for DiskIORateMeter {
                     let combined = self.read_rate + self.write_rate;
                     let normalized = (combined / MAX_RATE).min(1.0);
 
-                    let mut graph_data = self.graph_data.borrow_mut();
-                    graph_data.record(normalized, settings.delay * 100);
+                    self.graph_data.record(normalized, settings.delay * 100);
                 }
 
-                let graph_data = self.graph_data.borrow();
-                draw_graph(crt, x, y, width, self.height(), &graph_data, self.caption());
+                draw_graph(
+                    crt,
+                    x,
+                    y,
+                    width,
+                    self.height(),
+                    &self.graph_data,
+                    self.caption(),
+                );
             }
             MeterMode::Led => {
                 // Format rate values for LED display
