@@ -2936,14 +2936,14 @@ impl ProcessList {
         for (i, (idx, pid)) in children.iter().enumerate() {
             let is_last = i == last_idx;
 
-            // Add to display list first (like C htop line 127)
+            // A parent comes before its children in the display list
             display_list.push(*pid);
 
-            // Calculate indent bits (matches C htop Table.c line 129)
+            // This level's bit; descendants get it only when this process has
+            // later siblings, so a vertical line continues past it
             let next_indent = indent | (1i32 << std::cmp::min(level, 30));
 
-            // Recursive call (like C htop line 130)
-            // Pass next_indent to children if this is NOT the last item, otherwise pass current indent
+            // Recurse: a last child's descendants get no line at this level
             let child_indent = if is_last { indent } else { next_indent };
             let process = &self.processes[*idx];
             let child_show = show && process.show_children;
@@ -2957,7 +2957,7 @@ impl ProcessList {
                 display_list,
             );
 
-            // NOW set indent on this process (like C htop lines 131-134)
+            // Then set this process's own indent; negative marks a last child
             let process = &mut self.processes[*idx];
             if is_last {
                 process.indent = -next_indent; // Negative indicates last child

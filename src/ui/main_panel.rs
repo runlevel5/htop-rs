@@ -317,8 +317,8 @@ impl MainPanel {
     pub fn ensure_visible(&mut self, process_count: i32) {
         let visible_height = if self.show_header { self.h - 1 } else { self.h };
 
-        // Matches C htop Panel_draw() lines 265-271:
-        // When scroll needs to change to keep selection visible, set needsRedraw
+        // When scrolling is needed to keep the selection visible, redraw
+        // everything
         if self.selected < self.scroll_v {
             self.scroll_v = self.selected;
             self.needs_redraw = true;
@@ -327,7 +327,7 @@ impl MainPanel {
             self.needs_redraw = true;
         }
 
-        // Clamp scroll (matches C htop Panel_draw() lines 257-263)
+        // Clamp scroll to the list
         let max_scroll = (process_count - visible_height).max(0);
         let old_scroll = self.scroll_v;
         self.scroll_v = self.scroll_v.clamp(0, max_scroll);
@@ -434,9 +434,8 @@ impl MainPanel {
                 }
             }
 
-            // Add "(merged)" after Command field when showMergedCommand is enabled
-            // (matches C htop Table.c:315-317)
-            // Use base_attr so it's yellow if filter is active
+            // Add "(merged)" after the Command title when merged commands are
+            // shown, as C htop does; base_attr makes it yellow while filtering
             if *field == ProcessField::Command && settings.show_merged_command {
                 str.append("(merged)", base_attr);
             }
@@ -450,7 +449,7 @@ impl MainPanel {
         } else {
             header_attr
         };
-        // Apply horizontal scroll offset (matches C htop Panel_draw line 247-249)
+        // Apply the horizontal scroll offset
         let offset = self.scroll_h.max(0) as usize;
         str.write_at_width_with_pad_attr_offset(
             crt,
@@ -500,8 +499,7 @@ impl MainPanel {
                 result.push_str(title);
             }
 
-            // Add "(merged)" after Command field when showMergedCommand is enabled
-            // (matches C htop Table.c:315-317)
+            // Add "(merged)" after the Command title when merged commands are shown
             if *field == ProcessField::Command && settings.show_merged_command {
                 result.push_str("(merged)");
             }
@@ -586,7 +584,7 @@ impl MainPanel {
 
         // Apply row-level highlighting (matches C htop Row_display priority order)
         // Priority order (lowest to highest): normal -> shadow -> highlight (new/tomb) -> tagged -> selected
-        // Apply horizontal scroll offset (matches C htop Panel_draw line 287, 298, 320, 328)
+        // Apply the horizontal scroll offset to every row
         let offset = self.scroll_h.max(0) as usize;
         if selected {
             // For selected rows, use the override attribute method
@@ -790,8 +788,9 @@ impl MainPanel {
                         process.indent
                     };
 
-                    // Right-shift through indent bits, drawing vertical lines where needed
-                    // (matches C htop Process.c lines 599-612)
+                    // Right-shift through the indent bits, drawing a vertical
+                    // line for each ancestor that has later siblings (one
+                    // that is not a last child)
                     while indent_bits > 1 {
                         if indent_bits & 1 != 0 {
                             str.append(crt.tree_str.vert, tree_attr);
@@ -1595,7 +1594,6 @@ impl MainPanel {
             }
         } else {
             // Partial redraw: only redraw old and new selected rows
-            // This matches C htop Panel_draw() lines 309-332
             //
             // Even if old_selected == selected, we still redraw that row to handle
             // any data changes (like CPU% updates) for the selected process.
@@ -1664,7 +1662,7 @@ impl MainPanel {
             }
         }
 
-        // Update tracking state for next draw (matches C htop Panel_draw lines 341-343)
+        // Remember what was drawn, for the next partial redraw
         self.old_selected = self.selected;
         self.needs_redraw = false;
     }
