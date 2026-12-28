@@ -2,7 +2,7 @@
 //!
 //! Displays the system hostname.
 
-use super::{Meter, MeterMode};
+use super::{Meter, MeterArea, MeterMode};
 use crate::core::{Machine, Settings};
 use crate::ui::ColorElement;
 use crate::ui::Crt;
@@ -45,15 +45,8 @@ impl Meter for HostnameMeter {
         self.hostname = machine.hostname.clone();
     }
 
-    fn draw(
-        &mut self,
-        crt: &mut Crt,
-        _machine: &Machine,
-        _settings: &Settings,
-        x: i32,
-        y: i32,
-        _width: i32,
-    ) {
+    fn draw(&mut self, crt: &mut Crt, _machine: &Machine, _settings: &Settings, area: MeterArea) {
+        let MeterArea { x, y, .. } = area;
         let caption_attr = crt.color(ColorElement::MeterText);
         let value_attr = crt.color(ColorElement::Hostname);
 

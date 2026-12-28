@@ -2,7 +2,9 @@
 //!
 //! Displays disk read/write rates and utilization, matching C htop's DiskIOMeter.
 
-use super::{BarSegment, GraphData, Meter, MeterMode, draw_bar_with_text, draw_graph, draw_led};
+use super::{
+    BarSegment, GraphData, Meter, MeterArea, MeterMode, draw_bar_with_text, draw_graph, draw_led,
+};
 use crate::core::{Machine, Settings};
 use crate::ui::ColorElement;
 use crate::ui::Crt;
@@ -125,15 +127,8 @@ impl Meter for DiskIOMeter {
         };
     }
 
-    fn draw(
-        &mut self,
-        crt: &mut Crt,
-        _machine: &Machine,
-        settings: &Settings,
-        x: i32,
-        y: i32,
-        width: i32,
-    ) {
+    fn draw(&mut self, crt: &mut Crt, _machine: &Machine, settings: &Settings, area: MeterArea) {
+        let MeterArea { x, y, .. } = area;
         match self.mode {
             MeterMode::Bar => {
                 // C htop style: single bar with text inside
@@ -174,7 +169,7 @@ impl Meter for DiskIOMeter {
                     },
                 ];
 
-                draw_bar_with_text(crt, x, y, width, self.caption(), &segments, 1.0, &text);
+                draw_bar_with_text(crt, area, self.caption(), &segments, 1.0, &text);
             }
             MeterMode::Text => {
                 let caption_attr = crt.color(ColorElement::MeterText);
@@ -253,15 +248,7 @@ impl Meter for DiskIOMeter {
                     self.graph_data.record(normalized, settings.delay * 100);
                 }
 
-                draw_graph(
-                    crt,
-                    x,
-                    y,
-                    width,
-                    self.height(),
-                    &self.graph_data,
-                    self.caption(),
-                );
+                draw_graph(crt, area, &self.graph_data, self.caption());
             }
             MeterMode::Led => {
                 // Format rate values for LED display
@@ -273,7 +260,7 @@ impl Meter for DiskIOMeter {
                         RateStatus::NoData => "N/A",
                         RateStatus::Data => unreachable!(),
                     };
-                    draw_led(crt, x, y, width, &caption, text);
+                    draw_led(crt, area, &caption, text);
                 } else {
                     // Same format as Text mode: "<util>% read: <rate>iB/s write: <rate>iB/s"
                     let text = format!(
@@ -282,7 +269,7 @@ impl Meter for DiskIOMeter {
                         Self::human_unit(self.read_rate),
                         Self::human_unit(self.write_rate)
                     );
-                    draw_led(crt, x, y, width, &caption, &text);
+                    draw_led(crt, area, &caption, &text);
                 }
             }
             MeterMode::StackedGraph => {

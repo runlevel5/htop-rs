@@ -4,7 +4,7 @@
 //! This is a simplified version of DiskIOMeter that focuses only on transfer rates,
 //! without utilization percentage.
 
-use super::{GraphData, Meter, MeterMode, draw_bar, draw_graph, draw_led};
+use super::{GraphData, Meter, MeterArea, MeterMode, draw_bar, draw_graph, draw_led};
 use crate::core::{Machine, Settings};
 use crate::ui::{ColorElement, Crt};
 
@@ -106,15 +106,8 @@ impl Meter for DiskIORateMeter {
         self.write_rate = machine.disk_io_write_rate;
     }
 
-    fn draw(
-        &mut self,
-        crt: &mut Crt,
-        _machine: &Machine,
-        settings: &Settings,
-        x: i32,
-        y: i32,
-        width: i32,
-    ) {
+    fn draw(&mut self, crt: &mut Crt, _machine: &Machine, settings: &Settings, area: MeterArea) {
+        let MeterArea { x, y, width, .. } = area;
         match self.mode {
             MeterMode::Bar => {
                 let caption = self.caption();
@@ -169,7 +162,7 @@ impl Meter for DiskIORateMeter {
                         crt.color(ColorElement::MeterValueIOWrite) as i32,
                     ),
                 ];
-                draw_bar(crt, bar_x, y, bar_width, &bar_values, 1.0);
+                draw_bar(crt, MeterArea::row(bar_x, y, bar_width), &bar_values, 1.0);
 
                 crt.with_window(|win| {
                     let _ = win.attrset(reset_attr);
@@ -234,15 +227,7 @@ impl Meter for DiskIORateMeter {
                     self.graph_data.record(normalized, settings.delay * 100);
                 }
 
-                draw_graph(
-                    crt,
-                    x,
-                    y,
-                    width,
-                    self.height(),
-                    &self.graph_data,
-                    self.caption(),
-                );
+                draw_graph(crt, area, &self.graph_data, self.caption());
             }
             MeterMode::Led => {
                 // Format rate values for LED display
@@ -254,14 +239,14 @@ impl Meter for DiskIORateMeter {
                         RateStatus::NoData => "N/A",
                         RateStatus::Data => unreachable!(),
                     };
-                    draw_led(crt, x, y, width, &caption, text);
+                    draw_led(crt, area, &caption, text);
                 } else {
                     let text = format!(
                         "r:{}iB/s w:{}iB/s",
                         Self::human_unit(self.read_rate),
                         Self::human_unit(self.write_rate)
                     );
-                    draw_led(crt, x, y, width, &caption, &text);
+                    draw_led(crt, area, &caption, &text);
                 }
             }
             MeterMode::StackedGraph => {

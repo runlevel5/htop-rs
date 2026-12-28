@@ -1,9 +1,9 @@
 //! Swap Meter
 
 use super::{
-    BarSegment, GraphData, Meter, MeterMode, SWAP_STACKED_GRAPH_SEGMENTS, SwapStackedGraphData,
-    TextSegment, draw_bar_with_text, draw_graph, draw_swap_stacked_graph, draw_text_segments,
-    human_unit,
+    BarSegment, GraphData, Meter, MeterArea, MeterMode, SWAP_STACKED_GRAPH_SEGMENTS,
+    SwapStackedGraphData, TextSegment, draw_bar_with_text, draw_graph, draw_swap_stacked_graph,
+    draw_text_segments, human_unit,
 };
 use crate::core::{Machine, Settings};
 use crate::ui::ColorElement;
@@ -60,15 +60,8 @@ impl Meter for SwapMeter {
         self.cache = machine.cached_swap as f64;
     }
 
-    fn draw(
-        &mut self,
-        crt: &mut Crt,
-        _machine: &Machine,
-        settings: &Settings,
-        x: i32,
-        y: i32,
-        width: i32,
-    ) {
+    fn draw(&mut self, crt: &mut Crt, _machine: &Machine, settings: &Settings, area: MeterArea) {
+        let MeterArea { x, y, .. } = area;
         match self.mode {
             MeterMode::Bar => {
                 // Get color attributes
@@ -89,7 +82,7 @@ impl Meter for SwapMeter {
                     },
                 ];
 
-                draw_bar_with_text(crt, x, y, width, "Swp", &segments, self.total, &text);
+                draw_bar_with_text(crt, area, "Swp", &segments, self.total, &text);
             }
             MeterMode::Text => {
                 // Extract all colors BEFORE building segments
@@ -150,7 +143,7 @@ impl Meter for SwapMeter {
                     text.push_str(&format!(" cache:{}", human_unit(self.cache)));
                 }
 
-                super::draw_led(crt, x, y, width, "Swp", &text);
+                super::draw_led(crt, area, "Swp", &text);
             }
             MeterMode::Graph => {
                 // Calculate swap usage as percentage (normalized to 0.0-1.0)
@@ -164,7 +157,7 @@ impl Meter for SwapMeter {
                 self.graph_data.record(normalized, settings.delay * 100);
 
                 // Draw the graph
-                draw_graph(crt, x, y, width, self.height(), &self.graph_data, "Swp");
+                draw_graph(crt, area, &self.graph_data, "Swp");
             }
             MeterMode::StackedGraph => {
                 // StackedGraph mode: show used and cache as separate colored segments
@@ -195,10 +188,7 @@ impl Meter for SwapMeter {
                 // Draw the stacked graph
                 draw_swap_stacked_graph(
                     crt,
-                    x,
-                    y,
-                    width,
-                    self.height(),
+                    area,
                     &self.stacked_graph_data,
                     "Swp",
                     &segment_colors,

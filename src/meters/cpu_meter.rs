@@ -1,10 +1,9 @@
 //! CPU Meter
 
-#![allow(clippy::too_many_arguments)] // Drawing functions naturally have many parameters
-
 use super::{
     BarSegment, CPU_STACKED_GRAPH_SEGMENTS, CpuStackedGraphData, DEFAULT_GRAPH_HEIGHT, GraphData,
-    Meter, MeterMode, draw_bar_with_text, draw_cpu_stacked_graph, draw_graph,
+    LED_HEIGHT, Meter, MeterArea, MeterMode, draw_bar_with_text, draw_cpu_stacked_graph,
+    draw_graph,
 };
 use crate::core::{Machine, Settings};
 use crate::ui::ColorElement;
@@ -33,15 +32,7 @@ pub struct CpuMeter {
     /// Number of columns to display CPUs in (1, 2, 4, or 8)
     columns: usize,
     /// Cached values (for single CPU / average mode)
-    user: f64,
-    nice: f64,
-    system: f64,
-    irq: f64,
-    softirq: f64,
-    steal: f64,
-    guest: f64,
-    iowait: f64,
-    frequency: f64,
+    usage: CpuUsage,
     /// Number of CPUs (cached for height calculation)
     cpu_count: usize,
     /// Graph data for historical display
@@ -56,21 +47,89 @@ pub struct CpuMeter {
     history_range: (usize, usize),
 }
 
+/// One CPU's time split in percent (or the average over all CPUs), and its
+/// frequency in MHz
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub(crate) struct CpuUsage {
+    pub user: f64,
+    pub nice: f64,
+    pub system: f64,
+    pub irq: f64,
+    pub softirq: f64,
+    pub steal: f64,
+    pub guest: f64,
+    pub iowait: f64,
+    pub frequency: f64,
+}
+
+impl CpuUsage {
+    pub(crate) fn of(cpu: &crate::core::CpuData) -> Self {
+        Self {
+            user: cpu.user_percent,
+            nice: cpu.nice_percent,
+            system: cpu.system_percent,
+            irq: cpu.irq_percent,
+            softirq: cpu.softirq_percent,
+            steal: cpu.steal_percent,
+            guest: cpu.guest_percent,
+            iowait: cpu.iowait_percent,
+            frequency: cpu.frequency,
+        }
+    }
+
+    /// The bar's segments: all eight in the detailed view, otherwise normal,
+    /// nice, kernel (system, irq, softirq) and virtual (steal, guest), as C htop
+    pub(crate) fn bar_values(&self, detailed_cpu_time: bool) -> Vec<(f64, ColorElement)> {
+        if detailed_cpu_time {
+            vec![
+                (self.user, ColorElement::CpuNormal),
+                (self.nice, ColorElement::CpuNice),
+                (self.system, ColorElement::CpuSystem),
+                (self.irq, ColorElement::CpuIrq),
+                (self.softirq, ColorElement::CpuSoftIrq),
+                (self.steal, ColorElement::CpuSteal),
+                (self.guest, ColorElement::CpuGuest),
+                (self.iowait, ColorElement::CpuIOWait),
+            ]
+        } else {
+            vec![
+                (self.user, ColorElement::CpuNormal),
+                (self.nice, ColorElement::CpuNice),
+                (
+                    self.system + self.irq + self.softirq,
+                    ColorElement::CpuSystem,
+                ),
+                (self.steal + self.guest, ColorElement::CpuGuest),
+            ]
+        }
+    }
+
+    /// Busy time in percent. Guest time counts unless the detailed view is on
+    /// and guest time is not accounted in the meter, as C htop
+    pub(crate) fn total(&self, settings: &Settings) -> f64 {
+        let guest = if settings.account_guest_in_cpu_meter || !settings.detailed_cpu_time {
+            self.guest
+        } else {
+            0.0
+        };
+        self.user
+            + self.nice
+            + self.system
+            + self.irq
+            + self.softirq
+            + self.steal
+            + guest
+            + self.iowait
+    }
+}
+
 impl CpuMeter {
     pub fn new(cpu: Option<usize>) -> Self {
         Self {
             selection: cpu.map(CpuSelection::Cpu).unwrap_or(CpuSelection::Average),
             mode: MeterMode::Bar,
             columns: 1,
-            user: 0.0,
-            nice: 0.0,
-            system: 0.0,
-            irq: 0.0,
-            softirq: 0.0,
-            steal: 0.0,
-            guest: 0.0,
-            iowait: 0.0,
-            frequency: 0.0,
+            usage: CpuUsage::default(),
             cpu_count: 1,
             graph_data: vec![GraphData::new()],
             stacked_graph_data: vec![CpuStackedGraphData::new()],
@@ -144,20 +203,20 @@ impl CpuMeter {
     }
 
     /// Format CPU display text for Text/LED modes (matches C htop CPUMeter_display)
-    #[allow(clippy::too_many_arguments)]
-    pub(crate) fn format_cpu_display_text(
-        user: f64,
-        system: f64,
-        nice: f64,
-        irq: f64,
-        softirq: f64,
-        steal: f64,
-        guest: f64,
-        iowait: f64,
-        frequency: f64,
-        detailed_cpu_time: bool,
-        show_cpu_frequency: bool,
-    ) -> String {
+    pub(crate) fn format_cpu_display_text(usage: &CpuUsage, settings: &Settings) -> String {
+        let (detailed_cpu_time, show_cpu_frequency) =
+            (settings.detailed_cpu_time, settings.show_cpu_frequency);
+        let CpuUsage {
+            user,
+            nice,
+            system,
+            irq,
+            softirq,
+            steal,
+            guest,
+            iowait,
+            frequency,
+        } = *usage;
         let mut text = String::new();
 
         if detailed_cpu_time {
@@ -182,7 +241,8 @@ impl CpuMeter {
             text.push_str(&format!(":{user:5.1}% "));
             text.push_str(&format!("sys:{kernel:5.1}% "));
             text.push_str(&format!("low:{nice:5.1}% "));
-            if irq >= 0.0 {
+            // vir: shown when supported, i.e. non-negative (as C htop)
+            if virt >= 0.0 {
                 text.push_str(&format!("vir:{virt:5.1}% "));
             }
         }
@@ -201,18 +261,15 @@ impl CpuMeter {
         caption: &str,
         values: &[(f64, ColorElement)],
         total_percent: f64,
-        x: i32,
-        y: i32,
-        width: i32,
-        show_cpu_usage: bool,
-        show_cpu_frequency: bool,
+        area: MeterArea,
+        settings: &Settings,
         frequency: f64,
     ) {
         let mut text = String::new();
-        if show_cpu_usage {
+        if settings.show_cpu_usage {
             text.push_str(&format!("{total_percent:.1}%"));
         }
-        if show_cpu_frequency {
+        if settings.show_cpu_frequency {
             if !text.is_empty() {
                 text.push(' ');
             }
@@ -226,16 +283,7 @@ impl CpuMeter {
                 attr: crt.color(*color),
             })
             .collect();
-        draw_bar_with_text(
-            crt,
-            x,
-            y,
-            width,
-            &format!("{caption:>3}"),
-            &segments,
-            100.0,
-            &text,
-        );
+        draw_bar_with_text(crt, area, &format!("{caption:>3}"), &segments, 100.0, &text);
     }
 
     /// Draw a single CPU bar
@@ -244,98 +292,57 @@ impl CpuMeter {
         crt: &mut Crt,
         cpu: &crate::core::CpuData,
         cpu_idx: usize,
-        x: i32,
-        y: i32,
-        width: i32,
-        count_from_one: bool,
-        show_cpu_usage: bool,
-        account_guest: bool,
-        detailed_cpu_time: bool,
-        show_cpu_frequency: bool,
+        area: MeterArea,
+        settings: &Settings,
     ) {
-        // Build values array based on detailed_cpu_time setting
-        // When detailed: show all 8 segments
-        // When not detailed: combine system+irq+softirq into "kernel", combine steal+guest into one
-        let values = if detailed_cpu_time {
-            vec![
-                (cpu.user_percent, ColorElement::CpuNormal),
-                (cpu.nice_percent, ColorElement::CpuNice),
-                (cpu.system_percent, ColorElement::CpuSystem),
-                (cpu.irq_percent, ColorElement::CpuIrq),
-                (cpu.softirq_percent, ColorElement::CpuSoftIrq),
-                (cpu.steal_percent, ColorElement::CpuSteal),
-                (cpu.guest_percent, ColorElement::CpuGuest),
-                (cpu.iowait_percent, ColorElement::CpuIOWait),
-            ]
-        } else {
-            // Non-detailed: combine into simpler view (matches C htop)
-            // normal (user), nice, kernel (system+irq+softirq), virtual (steal+guest)
-            vec![
-                (cpu.user_percent, ColorElement::CpuNormal),
-                (cpu.nice_percent, ColorElement::CpuNice),
-                (
-                    cpu.system_percent + cpu.irq_percent + cpu.softirq_percent,
-                    ColorElement::CpuSystem,
-                ),
-                (
-                    cpu.steal_percent + cpu.guest_percent,
-                    ColorElement::CpuGuest,
-                ),
-            ]
-        };
+        let detailed_cpu_time = settings.detailed_cpu_time;
+        let usage = CpuUsage::of(cpu);
+        let values = usage.bar_values(detailed_cpu_time);
 
-        // Calculate total - guest is only included when account_guest is true and detailed mode
-        let total = cpu.user_percent
-            + cpu.nice_percent
-            + cpu.system_percent
-            + cpu.irq_percent
-            + cpu.softirq_percent
-            + cpu.steal_percent
-            + if account_guest || !detailed_cpu_time {
-                cpu.guest_percent
-            } else {
-                0.0
-            }
-            + cpu.iowait_percent;
+        let total = usage.total(settings);
 
         // Apply count_cpus_from_one setting (like C htop Settings_cpuId macro)
-        let display_id = if count_from_one { cpu_idx + 1 } else { cpu_idx };
+        let display_id = if settings.count_cpus_from_one {
+            cpu_idx + 1
+        } else {
+            cpu_idx
+        };
         Self::draw_cpu_bar_internal(
             crt,
             &format!("{display_id}"),
             &values,
             total,
-            x,
-            y,
-            width,
-            show_cpu_usage,
-            show_cpu_frequency,
+            area,
+            settings,
             cpu.frequency,
         );
     }
 
     /// Internal helper to draw CPU text with truncation support.
     /// Takes individual CPU values and a pre-formatted caption.
-    #[allow(clippy::too_many_arguments)]
     fn draw_cpu_text_internal(
         crt: &mut Crt,
         caption: &str,
-        user: f64,
-        nice: f64,
-        system: f64,
-        irq: f64,
-        softirq: f64,
-        steal: f64,
-        guest: f64,
-        iowait: f64,
-        frequency: f64,
-        x: i32,
-        y: i32,
-        width: i32,
-        detailed_cpu_time: bool,
-        show_cpu_frequency: bool,
+        usage: &CpuUsage,
+        area: MeterArea,
+        settings: &Settings,
     ) {
+        let (detailed_cpu_time, show_cpu_frequency) =
+            (settings.detailed_cpu_time, settings.show_cpu_frequency);
         use crate::ui::ColorElement;
+
+        let CpuUsage {
+            user,
+            nice,
+            system,
+            irq,
+            softirq,
+            steal,
+            guest,
+            iowait,
+            frequency,
+        } = *usage;
+        let MeterArea { x, y, width, .. } = area;
 
         if width <= 0 {
             return;
@@ -397,8 +404,8 @@ impl CpuMeter {
             segments.push((format!("{kernel:5.1}% "), cpu_system_attr));
             segments.push(("low:".to_string(), caption_attr));
             segments.push((format!("{nice:5.1}% "), cpu_nice_text_attr));
-            // vir: only shown if IRQ is non-negative (used as proxy for virtualization support)
-            if irq >= 0.0 {
+            // vir: shown when supported, i.e. non-negative (as C htop)
+            if virt >= 0.0 {
                 segments.push(("vir:".to_string(), caption_attr));
                 segments.push((format!("{virt:5.1}% "), cpu_guest_attr));
             }
@@ -438,35 +445,18 @@ impl CpuMeter {
         crt: &mut Crt,
         cpu: &crate::core::CpuData,
         cpu_idx: usize,
-        x: i32,
-        y: i32,
-        width: i32,
-        count_from_one: bool,
-        detailed_cpu_time: bool,
-        show_cpu_frequency: bool,
+        area: MeterArea,
+        settings: &Settings,
     ) {
         // Apply count_cpus_from_one setting
-        let display_id = if count_from_one { cpu_idx + 1 } else { cpu_idx };
+        let display_id = if settings.count_cpus_from_one {
+            cpu_idx + 1
+        } else {
+            cpu_idx
+        };
         let caption = format!("{display_id:>3}");
 
-        Self::draw_cpu_text_internal(
-            crt,
-            &caption,
-            cpu.user_percent,
-            cpu.nice_percent,
-            cpu.system_percent,
-            cpu.irq_percent,
-            cpu.softirq_percent,
-            cpu.steal_percent,
-            cpu.guest_percent,
-            cpu.iowait_percent,
-            cpu.frequency,
-            x,
-            y,
-            width,
-            detailed_cpu_time,
-            show_cpu_frequency,
-        );
+        Self::draw_cpu_text_internal(crt, &caption, &CpuUsage::of(cpu), area, settings);
     }
 }
 
@@ -498,15 +488,7 @@ impl Meter for CpuMeter {
         };
 
         if let Some(cpu) = cpu {
-            self.user = cpu.user_percent;
-            self.nice = cpu.nice_percent;
-            self.system = cpu.system_percent;
-            self.irq = cpu.irq_percent;
-            self.softirq = cpu.softirq_percent;
-            self.steal = cpu.steal_percent;
-            self.guest = cpu.guest_percent;
-            self.iowait = cpu.iowait_percent;
-            self.frequency = cpu.frequency;
+            self.usage = CpuUsage::of(cpu);
         }
     }
 
@@ -523,20 +505,13 @@ impl Meter for CpuMeter {
         // Graph, StackedGraph and LED modes are multi-row per CPU meter
         match self.mode {
             MeterMode::Graph | MeterMode::StackedGraph => nrows * DEFAULT_GRAPH_HEIGHT,
-            MeterMode::Led => nrows * 3,
+            MeterMode::Led => nrows * LED_HEIGHT,
             _ => nrows,
         }
     }
 
-    fn draw(
-        &mut self,
-        crt: &mut Crt,
-        machine: &Machine,
-        settings: &Settings,
-        x: i32,
-        y: i32,
-        width: i32,
-    ) {
+    fn draw(&mut self, crt: &mut Crt, machine: &Machine, settings: &Settings, area: MeterArea) {
+        let MeterArea { x, y, width, .. } = area;
         match self.mode {
             MeterMode::Bar => {
                 match self.selection {
@@ -566,14 +541,8 @@ impl Meter for CpuMeter {
                                     crt,
                                     cpu,
                                     cpu_idx,
-                                    col_x,
-                                    row_y,
-                                    col_width,
-                                    settings.count_cpus_from_one,
-                                    settings.show_cpu_usage,
-                                    settings.account_guest_in_cpu_meter,
-                                    settings.detailed_cpu_time,
-                                    settings.show_cpu_frequency,
+                                    MeterArea::row(col_x, row_y, col_width),
+                                    settings,
                                 );
                             }
                         }
@@ -594,57 +563,18 @@ impl Meter for CpuMeter {
                             _ => "CPU".to_string(),
                         };
 
-                        // Build values array based on detailed_cpu_time setting
-                        let values = if settings.detailed_cpu_time {
-                            vec![
-                                (self.user, ColorElement::CpuNormal),
-                                (self.nice, ColorElement::CpuNice),
-                                (self.system, ColorElement::CpuSystem),
-                                (self.irq, ColorElement::CpuIrq),
-                                (self.softirq, ColorElement::CpuSoftIrq),
-                                (self.steal, ColorElement::CpuSteal),
-                                (self.guest, ColorElement::CpuGuest),
-                                (self.iowait, ColorElement::CpuIOWait),
-                            ]
-                        } else {
-                            // Non-detailed: combine into simpler view
-                            vec![
-                                (self.user, ColorElement::CpuNormal),
-                                (self.nice, ColorElement::CpuNice),
-                                (
-                                    self.system + self.irq + self.softirq,
-                                    ColorElement::CpuSystem,
-                                ),
-                                (self.steal + self.guest, ColorElement::CpuGuest),
-                            ]
-                        };
+                        let values = self.usage.bar_values(settings.detailed_cpu_time);
 
-                        // Calculate total - guest only included when account_guest is true and detailed
-                        let total = self.user
-                            + self.nice
-                            + self.system
-                            + self.irq
-                            + self.softirq
-                            + self.steal
-                            + if settings.account_guest_in_cpu_meter || !settings.detailed_cpu_time
-                            {
-                                self.guest
-                            } else {
-                                0.0
-                            }
-                            + self.iowait;
+                        let total = self.usage.total(settings);
 
                         Self::draw_cpu_bar_internal(
                             crt,
                             &caption,
                             &values,
                             total,
-                            x,
-                            y,
-                            width,
-                            settings.show_cpu_usage,
-                            settings.show_cpu_frequency,
-                            self.frequency,
+                            area,
+                            settings,
+                            self.usage.frequency,
                         );
                     }
                 }
@@ -679,12 +609,8 @@ impl Meter for CpuMeter {
                                     crt,
                                     cpu,
                                     cpu_idx,
-                                    col_x,
-                                    row_y,
-                                    col_width,
-                                    settings.count_cpus_from_one,
-                                    settings.detailed_cpu_time,
-                                    settings.show_cpu_frequency,
+                                    MeterArea::row(col_x, row_y, col_width),
+                                    settings,
                                 );
                             }
                         }
@@ -704,24 +630,7 @@ impl Meter for CpuMeter {
                             _ => "CPU".to_string(),
                         };
 
-                        Self::draw_cpu_text_internal(
-                            crt,
-                            &caption,
-                            self.user,
-                            self.nice,
-                            self.system,
-                            self.irq,
-                            self.softirq,
-                            self.steal,
-                            self.guest,
-                            self.iowait,
-                            self.frequency,
-                            x,
-                            y,
-                            width,
-                            settings.detailed_cpu_time,
-                            settings.show_cpu_frequency,
-                        );
+                        Self::draw_cpu_text_internal(crt, &caption, &self.usage, area, settings);
                     }
                 }
             }
@@ -751,21 +660,7 @@ impl Meter for CpuMeter {
 
                         for (i, &cpu_idx) in cpu_indices.iter().enumerate() {
                             if let Some(cpu) = machine.cpus.get(cpu_idx) {
-                                // Calculate total for this CPU
-                                let total = cpu.user_percent
-                                    + cpu.nice_percent
-                                    + cpu.system_percent
-                                    + cpu.irq_percent
-                                    + cpu.softirq_percent
-                                    + cpu.steal_percent
-                                    + if settings.account_guest_in_cpu_meter
-                                        || !settings.detailed_cpu_time
-                                    {
-                                        cpu.guest_percent
-                                    } else {
-                                        0.0
-                                    }
-                                    + cpu.iowait_percent;
+                                let total = CpuUsage::of(cpu).total(settings);
 
                                 let normalized = total / 100.0;
 
@@ -789,10 +684,12 @@ impl Meter for CpuMeter {
                                     gd.record(normalized, settings.delay * 100);
                                     draw_graph(
                                         crt,
-                                        col_x,
-                                        row_y,
-                                        col_width,
-                                        graph_height,
+                                        MeterArea {
+                                            x: col_x,
+                                            y: row_y,
+                                            width: col_width,
+                                            height: graph_height,
+                                        },
                                         gd,
                                         &caption,
                                     );
@@ -802,19 +699,7 @@ impl Meter for CpuMeter {
                     }
                     _ => {
                         // Single CPU or average - draw one graph
-                        let total = self.user
-                            + self.nice
-                            + self.system
-                            + self.irq
-                            + self.softirq
-                            + self.steal
-                            + if settings.account_guest_in_cpu_meter || !settings.detailed_cpu_time
-                            {
-                                self.guest
-                            } else {
-                                0.0
-                            }
-                            + self.iowait;
+                        let total = self.usage.total(settings);
 
                         let normalized = total / 100.0;
 
@@ -830,15 +715,7 @@ impl Meter for CpuMeter {
                             CpuSelection::Cpu(_n) => "CPU",
                             _ => "CPU",
                         };
-                        draw_graph(
-                            crt,
-                            x,
-                            y,
-                            width,
-                            DEFAULT_GRAPH_HEIGHT,
-                            &self.graph_data[0],
-                            caption,
-                        );
+                        draw_graph(crt, area, &self.graph_data[0], caption);
                     }
                 }
             }
@@ -879,20 +756,19 @@ impl Meter for CpuMeter {
                                 let caption = format!("{display_id:>3}");
 
                                 // Format text like Text mode (matching C htop CPUMeter_display)
-                                let text = Self::format_cpu_display_text(
-                                    cpu.user_percent,
-                                    cpu.system_percent,
-                                    cpu.nice_percent,
-                                    cpu.irq_percent,
-                                    cpu.softirq_percent,
-                                    cpu.steal_percent,
-                                    cpu.guest_percent,
-                                    cpu.iowait_percent,
-                                    cpu.frequency,
-                                    settings.detailed_cpu_time,
-                                    settings.show_cpu_frequency,
+                                let text =
+                                    Self::format_cpu_display_text(&CpuUsage::of(cpu), settings);
+                                super::draw_led(
+                                    crt,
+                                    MeterArea {
+                                        x: col_x,
+                                        y: row_y,
+                                        width: col_width,
+                                        height: LED_HEIGHT,
+                                    },
+                                    &caption,
+                                    &text,
                                 );
-                                super::draw_led(crt, col_x, row_y, col_width, &caption, &text);
                             }
                         }
                     }
@@ -912,20 +788,8 @@ impl Meter for CpuMeter {
                         };
 
                         // Format text like Text mode (matching C htop CPUMeter_display)
-                        let text = Self::format_cpu_display_text(
-                            self.user,
-                            self.system,
-                            self.nice,
-                            self.irq,
-                            self.softirq,
-                            self.steal,
-                            self.guest,
-                            self.iowait,
-                            self.frequency,
-                            settings.detailed_cpu_time,
-                            settings.show_cpu_frequency,
-                        );
-                        super::draw_led(crt, x, y, width, &caption, &text);
+                        let text = Self::format_cpu_display_text(&self.usage, settings);
+                        super::draw_led(crt, area, &caption, &text);
                     }
                 }
             }
@@ -1004,10 +868,12 @@ impl Meter for CpuMeter {
                                     sgd.record(segments, settings.delay * 100);
                                     draw_cpu_stacked_graph(
                                         crt,
-                                        col_x,
-                                        row_y,
-                                        col_width,
-                                        graph_height,
+                                        MeterArea {
+                                            x: col_x,
+                                            y: row_y,
+                                            width: col_width,
+                                            height: graph_height,
+                                        },
                                         sgd,
                                         &caption,
                                         &segment_colors,
@@ -1019,14 +885,14 @@ impl Meter for CpuMeter {
                     _ => {
                         // Single CPU or average - draw one stacked graph
                         let segments: [f64; CPU_STACKED_GRAPH_SEGMENTS] = [
-                            self.user,
-                            self.nice,
-                            self.system,
-                            self.irq,
-                            self.softirq,
-                            self.steal.max(0.0), // Hide negative (unsupported) values
-                            self.guest.max(0.0), // Hide negative (unsupported) values
-                            self.iowait,
+                            self.usage.user,
+                            self.usage.nice,
+                            self.usage.system,
+                            self.usage.irq,
+                            self.usage.softirq,
+                            self.usage.steal.max(0.0), // Hide negative (unsupported) values
+                            self.usage.guest.max(0.0), // Hide negative (unsupported) values
+                            self.usage.iowait,
                         ];
 
                         // Record the value in stacked graph data
@@ -1048,10 +914,7 @@ impl Meter for CpuMeter {
                                 // Use a static string for consistent lifetime
                                 return draw_cpu_stacked_graph(
                                     crt,
-                                    x,
-                                    y,
-                                    width,
-                                    DEFAULT_GRAPH_HEIGHT,
+                                    area,
                                     &self.stacked_graph_data[0],
                                     &format!("{display_id:>3}"),
                                     &segment_colors,
@@ -1061,10 +924,7 @@ impl Meter for CpuMeter {
                         };
                         draw_cpu_stacked_graph(
                             crt,
-                            x,
-                            y,
-                            width,
-                            DEFAULT_GRAPH_HEIGHT,
+                            area,
                             &self.stacked_graph_data[0],
                             caption,
                             &segment_colors,
@@ -1118,17 +978,18 @@ mod tests {
     // Helper functions for creating test data
     // =========================================================================
 
-    fn create_test_cpu_data(
-        user: f64,
-        nice: f64,
-        system: f64,
-        irq: f64,
-        softirq: f64,
-        steal: f64,
-        guest: f64,
-        iowait: f64,
-        frequency: f64,
-    ) -> CpuData {
+    fn create_test_cpu_data(usage: CpuUsage) -> CpuData {
+        let CpuUsage {
+            user,
+            nice,
+            system,
+            irq,
+            softirq,
+            steal,
+            guest,
+            iowait,
+            frequency,
+        } = usage;
         let mut cpu = CpuData::new();
         cpu.user_percent = user;
         cpu.nice_percent = nice;
@@ -1145,31 +1006,31 @@ mod tests {
     fn create_test_machine_with_cpus(num_cpus: usize) -> Machine {
         let mut machine = Machine::default();
         for i in 0..num_cpus {
-            let cpu = create_test_cpu_data(
-                10.0 + i as f64, // user
-                1.0,             // nice
-                5.0,             // system
-                0.5,             // irq
-                0.3,             // softirq
-                0.0,             // steal
-                0.0,             // guest
-                2.0,             // iowait
-                2400.0,          // frequency
-            );
+            let cpu = create_test_cpu_data(CpuUsage {
+                user: 10.0 + i as f64,
+                nice: 1.0,
+                system: 5.0,
+                irq: 0.5,
+                softirq: 0.3,
+                steal: 0.0,
+                guest: 0.0,
+                iowait: 2.0,
+                frequency: 2400.0,
+            });
             machine.cpus.push(cpu);
         }
         // Set avg_cpu
-        machine.avg_cpu = create_test_cpu_data(
-            15.0,   // user
-            1.0,    // nice
-            5.0,    // system
-            0.5,    // irq
-            0.3,    // softirq
-            0.1,    // steal
-            0.1,    // guest
-            2.0,    // iowait
-            2400.0, // frequency
-        );
+        machine.avg_cpu = create_test_cpu_data(CpuUsage {
+            user: 15.0,
+            nice: 1.0,
+            system: 5.0,
+            irq: 0.5,
+            softirq: 0.3,
+            steal: 0.1,
+            guest: 0.1,
+            iowait: 2.0,
+            frequency: 2400.0,
+        });
         machine
     }
 
@@ -1334,17 +1195,18 @@ mod tests {
     #[test]
     fn test_format_cpu_display_text_detailed() {
         let text = CpuMeter::format_cpu_display_text(
-            50.0,   // user
-            10.0,   // system
-            5.0,    // nice
-            1.0,    // irq
-            0.5,    // softirq
-            0.2,    // steal
-            0.1,    // guest
-            3.0,    // iowait
-            2400.0, // frequency
-            true,   // detailed_cpu_time
-            false,  // show_cpu_frequency
+            &CpuUsage {
+                user: 50.0,
+                system: 10.0,
+                nice: 5.0,
+                irq: 1.0,
+                softirq: 0.5,
+                steal: 0.2,
+                guest: 0.1,
+                iowait: 3.0,
+                frequency: 2400.0,
+            },
+            &cpu_settings(true, false),
         );
 
         assert!(text.contains(": 50.0%"));
@@ -1361,8 +1223,18 @@ mod tests {
     #[test]
     fn test_format_cpu_display_text_detailed_with_frequency() {
         let text = CpuMeter::format_cpu_display_text(
-            50.0, 10.0, 5.0, 1.0, 0.5, 0.2, 0.1, 3.0, 2400.0, true, // detailed_cpu_time
-            true, // show_cpu_frequency
+            &CpuUsage {
+                user: 50.0,
+                system: 10.0,
+                nice: 5.0,
+                irq: 1.0,
+                softirq: 0.5,
+                steal: 0.2,
+                guest: 0.1,
+                iowait: 3.0,
+                frequency: 2400.0,
+            },
+            &cpu_settings(true, true),
         );
 
         assert!(text.contains("freq: 2400MHz"));
@@ -1371,16 +1243,18 @@ mod tests {
     #[test]
     fn test_format_cpu_display_text_non_detailed() {
         let text = CpuMeter::format_cpu_display_text(
-            50.0, // user
-            10.0, // system
-            5.0,  // nice
-            1.0,  // irq
-            0.5,  // softirq
-            0.2,  // steal
-            0.1,  // guest
-            3.0,  // iowait
-            2400.0, false, // detailed_cpu_time
-            false, // show_cpu_frequency
+            &CpuUsage {
+                user: 50.0,
+                system: 10.0,
+                nice: 5.0,
+                irq: 1.0,
+                softirq: 0.5,
+                steal: 0.2,
+                guest: 0.1,
+                iowait: 3.0,
+                frequency: 2400.0,
+            },
+            &cpu_settings(false, false),
         );
 
         // Non-detailed should combine values
@@ -1396,10 +1270,18 @@ mod tests {
     fn test_format_cpu_display_text_negative_steal_guest_hidden() {
         // When steal/guest are negative (unsupported), they should be hidden in detailed mode
         let text = CpuMeter::format_cpu_display_text(
-            50.0, 10.0, 5.0, 1.0, 0.5, -1.0, // steal (negative = unsupported)
-            -1.0, // guest (negative = unsupported)
-            3.0, 0.0, true, // detailed_cpu_time
-            false,
+            &CpuUsage {
+                user: 50.0,
+                system: 10.0,
+                nice: 5.0,
+                irq: 1.0,
+                softirq: 0.5,
+                steal: -1.0,
+                guest: -1.0,
+                iowait: 3.0,
+                frequency: 0.0,
+            },
+            &cpu_settings(true, false),
         );
 
         assert!(!text.contains("st:"));
@@ -1417,15 +1299,15 @@ mod tests {
 
         meter.update(&machine);
 
-        assert_eq!(meter.user, 15.0);
-        assert_eq!(meter.nice, 1.0);
-        assert_eq!(meter.system, 5.0);
-        assert_eq!(meter.irq, 0.5);
-        assert_eq!(meter.softirq, 0.3);
-        assert_eq!(meter.steal, 0.1);
-        assert_eq!(meter.guest, 0.1);
-        assert_eq!(meter.iowait, 2.0);
-        assert_eq!(meter.frequency, 2400.0);
+        assert_eq!(meter.usage.user, 15.0);
+        assert_eq!(meter.usage.nice, 1.0);
+        assert_eq!(meter.usage.system, 5.0);
+        assert_eq!(meter.usage.irq, 0.5);
+        assert_eq!(meter.usage.softirq, 0.3);
+        assert_eq!(meter.usage.steal, 0.1);
+        assert_eq!(meter.usage.guest, 0.1);
+        assert_eq!(meter.usage.iowait, 2.0);
+        assert_eq!(meter.usage.frequency, 2400.0);
         assert_eq!(meter.cpu_count, 4);
     }
 
@@ -1437,7 +1319,7 @@ mod tests {
         meter.update(&machine);
 
         // CPU 2 has user = 10.0 + 2 = 12.0
-        assert_eq!(meter.user, 12.0);
+        assert_eq!(meter.usage.user, 12.0);
         assert_eq!(meter.cpu_count, 4);
     }
 
@@ -1449,7 +1331,7 @@ mod tests {
         meter.update(&machine);
 
         // All/Left/Right modes use avg_cpu for cached values
-        assert_eq!(meter.user, 15.0);
+        assert_eq!(meter.usage.user, 15.0);
         assert_eq!(meter.cpu_count, 8);
     }
 
@@ -1615,7 +1497,7 @@ mod tests {
         // cpu_count should be at least 1
         assert_eq!(meter.cpu_count, 1);
         // Values from avg_cpu (defaults to 0)
-        assert_eq!(meter.user, 0.0);
+        assert_eq!(meter.usage.user, 0.0);
     }
 
     #[test]
@@ -1626,7 +1508,7 @@ mod tests {
         meter.update(&machine);
 
         // Should not crash, values remain at defaults
-        assert_eq!(meter.user, 0.0);
+        assert_eq!(meter.usage.user, 0.0);
         assert_eq!(meter.cpu_count, 4);
     }
 
@@ -1646,66 +1528,73 @@ mod tests {
     // Bar values calculation tests (detailed_cpu_time option)
     // =========================================================================
 
-    /// Helper to build bar values array (same logic as draw_cpu_bar_single)
-    fn build_bar_values(cpu: &CpuData, detailed_cpu_time: bool) -> Vec<(f64, ColorElement)> {
-        use crate::ui::ColorElement;
-
-        if detailed_cpu_time {
-            vec![
-                (cpu.user_percent, ColorElement::CpuNormal),
-                (cpu.nice_percent, ColorElement::CpuNice),
-                (cpu.system_percent, ColorElement::CpuSystem),
-                (cpu.irq_percent, ColorElement::CpuIrq),
-                (cpu.softirq_percent, ColorElement::CpuSoftIrq),
-                (cpu.steal_percent, ColorElement::CpuSteal),
-                (cpu.guest_percent, ColorElement::CpuGuest),
-                (cpu.iowait_percent, ColorElement::CpuIOWait),
-            ]
-        } else {
-            vec![
-                (cpu.user_percent, ColorElement::CpuNormal),
-                (cpu.nice_percent, ColorElement::CpuNice),
-                (
-                    cpu.system_percent + cpu.irq_percent + cpu.softirq_percent,
-                    ColorElement::CpuSystem,
-                ),
-                (
-                    cpu.steal_percent + cpu.guest_percent,
-                    ColorElement::CpuGuest,
-                ),
-            ]
-        }
+    #[test]
+    fn cpu_usage_reads_back_what_was_stored() {
+        let usage = CpuUsage {
+            user: 1.0,
+            nice: 2.0,
+            system: 3.0,
+            irq: 4.0,
+            softirq: 5.0,
+            steal: 6.0,
+            guest: 7.0,
+            iowait: 8.0,
+            frequency: 9.0,
+        };
+        assert_eq!(CpuUsage::of(&create_test_cpu_data(usage)), usage);
     }
 
-    /// Helper to calculate total (same logic as draw_cpu_bar_single)
+    #[test]
+    fn simple_text_hides_vir_when_steal_and_guest_are_unsupported() {
+        let usage = CpuUsage {
+            user: 10.0,
+            irq: 1.0,
+            steal: -1.0,
+            guest: -1.0,
+            ..CpuUsage::default()
+        };
+        let text = CpuMeter::format_cpu_display_text(&usage, &cpu_settings(false, false));
+        assert!(!text.contains("vir:"), "{text}");
+        let supported = CpuUsage {
+            steal: 0.5,
+            guest: 0.5,
+            ..usage
+        };
+        let text = CpuMeter::format_cpu_display_text(&supported, &cpu_settings(false, false));
+        assert!(text.contains("vir:  1.0%"), "{text}");
+    }
+
+    /// Settings for the CPU display flags under test
+    fn cpu_settings(detailed_cpu_time: bool, show_cpu_frequency: bool) -> Settings {
+        let mut settings = Settings::new();
+        settings.detailed_cpu_time = detailed_cpu_time;
+        settings.show_cpu_frequency = show_cpu_frequency;
+        settings
+    }
+
+    fn build_bar_values(cpu: &CpuData, detailed_cpu_time: bool) -> Vec<(f64, ColorElement)> {
+        CpuUsage::of(cpu).bar_values(detailed_cpu_time)
+    }
+
     fn calculate_total(cpu: &CpuData, account_guest: bool, detailed_cpu_time: bool) -> f64 {
-        cpu.user_percent
-            + cpu.nice_percent
-            + cpu.system_percent
-            + cpu.irq_percent
-            + cpu.softirq_percent
-            + cpu.steal_percent
-            + if account_guest || !detailed_cpu_time {
-                cpu.guest_percent
-            } else {
-                0.0
-            }
-            + cpu.iowait_percent
+        let mut settings = cpu_settings(detailed_cpu_time, false);
+        settings.account_guest_in_cpu_meter = account_guest;
+        CpuUsage::of(cpu).total(&settings)
     }
 
     #[test]
     fn test_bar_values_detailed_mode_segment_count() {
-        let cpu = create_test_cpu_data(
-            20.0, // user
-            5.0,  // nice
-            10.0, // system
-            2.0,  // irq
-            1.0,  // softirq
-            0.5,  // steal
-            0.3,  // guest
-            3.0,  // iowait
-            2400.0,
-        );
+        let cpu = create_test_cpu_data(CpuUsage {
+            user: 20.0,
+            nice: 5.0,
+            system: 10.0,
+            irq: 2.0,
+            softirq: 1.0,
+            steal: 0.5,
+            guest: 0.3,
+            iowait: 3.0,
+            frequency: 2400.0,
+        });
 
         // Detailed mode should have 8 segments
         let values = build_bar_values(&cpu, true);
@@ -1714,7 +1603,17 @@ mod tests {
 
     #[test]
     fn test_bar_values_non_detailed_mode_segment_count() {
-        let cpu = create_test_cpu_data(20.0, 5.0, 10.0, 2.0, 1.0, 0.5, 0.3, 3.0, 2400.0);
+        let cpu = create_test_cpu_data(CpuUsage {
+            user: 20.0,
+            nice: 5.0,
+            system: 10.0,
+            irq: 2.0,
+            softirq: 1.0,
+            steal: 0.5,
+            guest: 0.3,
+            iowait: 3.0,
+            frequency: 2400.0,
+        });
 
         // Non-detailed mode should have 4 segments
         let values = build_bar_values(&cpu, false);
@@ -1725,17 +1624,17 @@ mod tests {
     fn test_bar_values_detailed_mode_individual_values() {
         use crate::ui::ColorElement;
 
-        let cpu = create_test_cpu_data(
-            20.0, // user
-            5.0,  // nice
-            10.0, // system
-            2.0,  // irq
-            1.0,  // softirq
-            0.5,  // steal
-            0.3,  // guest
-            3.0,  // iowait
-            2400.0,
-        );
+        let cpu = create_test_cpu_data(CpuUsage {
+            user: 20.0,
+            nice: 5.0,
+            system: 10.0,
+            irq: 2.0,
+            softirq: 1.0,
+            steal: 0.5,
+            guest: 0.3,
+            iowait: 3.0,
+            frequency: 2400.0,
+        });
 
         let values = build_bar_values(&cpu, true);
 
@@ -1754,17 +1653,17 @@ mod tests {
     fn test_bar_values_non_detailed_mode_combined_values() {
         use crate::ui::ColorElement;
 
-        let cpu = create_test_cpu_data(
-            20.0, // user
-            5.0,  // nice
-            10.0, // system
-            2.0,  // irq
-            1.0,  // softirq
-            0.5,  // steal
-            0.3,  // guest
-            3.0,  // iowait
-            2400.0,
-        );
+        let cpu = create_test_cpu_data(CpuUsage {
+            user: 20.0,
+            nice: 5.0,
+            system: 10.0,
+            irq: 2.0,
+            softirq: 1.0,
+            steal: 0.5,
+            guest: 0.3,
+            iowait: 3.0,
+            frequency: 2400.0,
+        });
 
         let values = build_bar_values(&cpu, false);
 
@@ -1780,17 +1679,17 @@ mod tests {
 
     #[test]
     fn test_bar_total_detailed_with_account_guest() {
-        let cpu = create_test_cpu_data(
-            20.0, // user
-            5.0,  // nice
-            10.0, // system
-            2.0,  // irq
-            1.0,  // softirq
-            0.5,  // steal
-            0.3,  // guest
-            3.0,  // iowait
-            2400.0,
-        );
+        let cpu = create_test_cpu_data(CpuUsage {
+            user: 20.0,
+            nice: 5.0,
+            system: 10.0,
+            irq: 2.0,
+            softirq: 1.0,
+            steal: 0.5,
+            guest: 0.3,
+            iowait: 3.0,
+            frequency: 2400.0,
+        });
 
         // With account_guest=true, guest is included
         let total = calculate_total(&cpu, true, true);
@@ -1800,17 +1699,17 @@ mod tests {
 
     #[test]
     fn test_bar_total_detailed_without_account_guest() {
-        let cpu = create_test_cpu_data(
-            20.0, // user
-            5.0,  // nice
-            10.0, // system
-            2.0,  // irq
-            1.0,  // softirq
-            0.5,  // steal
-            0.3,  // guest
-            3.0,  // iowait
-            2400.0,
-        );
+        let cpu = create_test_cpu_data(CpuUsage {
+            user: 20.0,
+            nice: 5.0,
+            system: 10.0,
+            irq: 2.0,
+            softirq: 1.0,
+            steal: 0.5,
+            guest: 0.3,
+            iowait: 3.0,
+            frequency: 2400.0,
+        });
 
         // With account_guest=false and detailed=true, guest is excluded
         let total = calculate_total(&cpu, false, true);
@@ -1820,17 +1719,17 @@ mod tests {
 
     #[test]
     fn test_bar_total_non_detailed_always_includes_guest() {
-        let cpu = create_test_cpu_data(
-            20.0, // user
-            5.0,  // nice
-            10.0, // system
-            2.0,  // irq
-            1.0,  // softirq
-            0.5,  // steal
-            0.3,  // guest
-            3.0,  // iowait
-            2400.0,
-        );
+        let cpu = create_test_cpu_data(CpuUsage {
+            user: 20.0,
+            nice: 5.0,
+            system: 10.0,
+            irq: 2.0,
+            softirq: 1.0,
+            steal: 0.5,
+            guest: 0.3,
+            iowait: 3.0,
+            frequency: 2400.0,
+        });
 
         // With detailed=false, guest is always included regardless of account_guest
         let total_with = calculate_total(&cpu, true, false);
@@ -1844,7 +1743,17 @@ mod tests {
 
     #[test]
     fn test_bar_values_zero_values() {
-        let cpu = create_test_cpu_data(0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0);
+        let cpu = create_test_cpu_data(CpuUsage {
+            user: 0.0,
+            nice: 0.0,
+            system: 0.0,
+            irq: 0.0,
+            softirq: 0.0,
+            steal: 0.0,
+            guest: 0.0,
+            iowait: 0.0,
+            frequency: 0.0,
+        });
 
         let detailed = build_bar_values(&cpu, true);
         let non_detailed = build_bar_values(&cpu, false);
@@ -1861,17 +1770,17 @@ mod tests {
     #[test]
     fn test_bar_values_high_load() {
         // Test with high CPU load (near 100%)
-        let cpu = create_test_cpu_data(
-            80.0, // user
-            5.0,  // nice
-            10.0, // system
-            1.0,  // irq
-            0.5,  // softirq
-            0.0,  // steal
-            0.0,  // guest
-            3.5,  // iowait
-            3600.0,
-        );
+        let cpu = create_test_cpu_data(CpuUsage {
+            user: 80.0,
+            nice: 5.0,
+            system: 10.0,
+            irq: 1.0,
+            softirq: 0.5,
+            steal: 0.0,
+            guest: 0.0,
+            iowait: 3.5,
+            frequency: 3600.0,
+        });
 
         let total = calculate_total(&cpu, true, true);
         // 80 + 5 + 10 + 1 + 0.5 + 0 + 0 + 3.5 = 100

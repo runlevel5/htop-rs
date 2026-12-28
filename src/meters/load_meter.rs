@@ -1,8 +1,9 @@
 //! Load Average Meter
 
 use super::{
-    BarSegment, GraphData, LOAD_STACKED_GRAPH_SEGMENTS, LoadStackedGraphData, Meter, MeterMode,
-    TextSegment, draw_bar_with_text, draw_graph, draw_load_stacked_graph, draw_text_segments,
+    BarSegment, GraphData, LOAD_STACKED_GRAPH_SEGMENTS, LoadStackedGraphData, Meter, MeterArea,
+    MeterMode, TextSegment, draw_bar_with_text, draw_graph, draw_load_stacked_graph,
+    draw_text_segments,
 };
 use crate::core::{Machine, Settings};
 use crate::ui::ColorElement;
@@ -79,15 +80,8 @@ impl Meter for LoadAverageMeter {
         self.active_cpus = machine.active_cpus;
     }
 
-    fn draw(
-        &mut self,
-        crt: &mut Crt,
-        _machine: &Machine,
-        settings: &Settings,
-        x: i32,
-        y: i32,
-        width: i32,
-    ) {
+    fn draw(&mut self, crt: &mut Crt, _machine: &Machine, settings: &Settings, area: MeterArea) {
+        let MeterArea { x, y, .. } = area;
         match self.mode {
             MeterMode::Text => {
                 let caption_attr = crt.color(ColorElement::MeterText);
@@ -133,7 +127,7 @@ impl Meter for LoadAverageMeter {
                     attr: bar_attr,
                 }];
 
-                draw_bar_with_text(crt, x, y, width, "LA ", &segments, total, &text);
+                draw_bar_with_text(crt, area, "LA ", &segments, total, &text);
             }
             MeterMode::Graph => {
                 // Graph mode: show historical 1-minute load
@@ -145,13 +139,13 @@ impl Meter for LoadAverageMeter {
                 self.graph_data.record(normalized, settings.delay * 100);
 
                 // Draw the graph
-                draw_graph(crt, x, y, width, self.height(), &self.graph_data, "LA ");
+                draw_graph(crt, area, &self.graph_data, "LA ");
             }
             MeterMode::Led => {
                 // LED mode: same format as Text mode (C htop uses display function for LED)
                 // Format: "X.XX Y.YY Z.ZZ " (each value followed by space)
                 let text = format!("{:.2} {:.2} {:.2} ", self.load1, self.load5, self.load15);
-                super::draw_led(crt, x, y, width, "Load average: ", &text);
+                super::draw_led(crt, area, "Load average: ", &text);
             }
             MeterMode::StackedGraph => {
                 // StackedGraph mode: show stacked graph of load1, load5, load15
@@ -173,10 +167,7 @@ impl Meter for LoadAverageMeter {
                 // Draw the stacked graph
                 draw_load_stacked_graph(
                     crt,
-                    x,
-                    y,
-                    width,
-                    self.height(),
+                    area,
                     &self.stacked_graph_data,
                     "LA ",
                     &segment_colors,
@@ -264,15 +255,8 @@ impl Meter for LoadMeter {
         self.active_cpus = machine.active_cpus;
     }
 
-    fn draw(
-        &mut self,
-        crt: &mut Crt,
-        _machine: &Machine,
-        settings: &Settings,
-        x: i32,
-        y: i32,
-        width: i32,
-    ) {
+    fn draw(&mut self, crt: &mut Crt, _machine: &Machine, settings: &Settings, area: MeterArea) {
+        let MeterArea { x, y, .. } = area;
         match self.mode {
             MeterMode::Text => {
                 let caption_attr = crt.color(ColorElement::MeterText);
@@ -305,7 +289,7 @@ impl Meter for LoadMeter {
                     attr: bar_attr,
                 }];
 
-                draw_bar_with_text(crt, x, y, width, "Loa", &segments, total, &text);
+                draw_bar_with_text(crt, area, "Loa", &segments, total, &text);
             }
             MeterMode::Graph => {
                 // Graph mode: show historical 1-minute load
@@ -317,12 +301,12 @@ impl Meter for LoadMeter {
                 self.graph_data.record(normalized, settings.delay * 100);
 
                 // Draw the graph
-                draw_graph(crt, x, y, width, self.height(), &self.graph_data, "Loa");
+                draw_graph(crt, area, &self.graph_data, "Loa");
             }
             MeterMode::Led => {
                 // LED mode: just show the 1-minute load value
                 let text = format!("{:.2} ", self.load1);
-                super::draw_led(crt, x, y, width, "Load: ", &text);
+                super::draw_led(crt, area, "Load: ", &text);
             }
             MeterMode::StackedGraph => {
                 // StackedGraph not supported for Load meter

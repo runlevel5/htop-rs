@@ -4,7 +4,7 @@
 
 use jiff::ZonedDateTime;
 
-use super::{Meter, MeterMode, draw_led};
+use super::{Meter, MeterArea, MeterMode, draw_led};
 use crate::core::{Machine, Settings};
 use crate::ui::ColorElement;
 use crate::ui::Crt;
@@ -49,18 +49,11 @@ impl Meter for DateTimeMeter {
         self.datetime_str = now.strftime("%Y-%m-%d %H:%M:%S").to_string();
     }
 
-    fn draw(
-        &mut self,
-        crt: &mut Crt,
-        _machine: &Machine,
-        _settings: &Settings,
-        x: i32,
-        y: i32,
-        width: i32,
-    ) {
+    fn draw(&mut self, crt: &mut Crt, _machine: &Machine, _settings: &Settings, area: MeterArea) {
+        let MeterArea { x, y, .. } = area;
         match self.mode {
             MeterMode::Led => {
-                draw_led(crt, x, y, width, self.caption(), &self.datetime_str);
+                draw_led(crt, area, self.caption(), &self.datetime_str);
             }
             _ => {
                 // Text mode (default) - using native ncurses-rs Window methods

@@ -71,6 +71,31 @@ pub const DEFAULT_GRAPH_HEIGHT: i32 = 4;
 /// Maximum number of graph data values to store
 pub const MAX_GRAPH_DATA_VALUES: usize = 32768;
 
+/// Rows an LED meter takes: big digits, with labels on the text row
+pub const LED_HEIGHT: i32 = 3;
+
+/// Where a meter, or one part of it, is drawn: its top-left corner and size
+/// in screen cells. Bars and text use the first row; LEDs start there.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct MeterArea {
+    pub x: i32,
+    pub y: i32,
+    pub width: i32,
+    pub height: i32,
+}
+
+impl MeterArea {
+    /// A single row, for bars and text
+    pub fn row(x: i32, y: i32, width: i32) -> Self {
+        Self {
+            x,
+            y,
+            width,
+            height: 1,
+        }
+    }
+}
+
 /// Graph data storage for historical meter values
 #[derive(Debug, Clone)]
 pub struct GraphData {
@@ -564,7 +589,7 @@ impl MeterMode {
             Self::Bar => 1,
             Self::Text => 1,
             Self::Graph => DEFAULT_GRAPH_HEIGHT,
-            Self::Led => 3,
+            Self::Led => LED_HEIGHT,
             Self::StackedGraph => DEFAULT_GRAPH_HEIGHT,
         }
     }
@@ -606,15 +631,7 @@ pub trait Meter: std::fmt::Debug + Send {
     }
 
     /// Draw the meter
-    fn draw(
-        &mut self,
-        crt: &mut Crt,
-        machine: &Machine,
-        settings: &Settings,
-        x: i32,
-        y: i32,
-        width: i32,
-    );
+    fn draw(&mut self, crt: &mut Crt, machine: &Machine, settings: &Settings, area: MeterArea);
 
     /// Get the display mode
     fn mode(&self) -> MeterMode {
@@ -836,24 +853,20 @@ pub fn draw_text_segments(crt: &mut Crt, x: i32, y: i32, segments: &[TextSegment
 ///
 /// # Arguments
 /// * `crt` - Terminal context
-/// * `x` - X position
-/// * `y` - Y position
-/// * `width` - Total width including caption
+/// * `area` - Where to draw: position, total width including caption, and height in rows
 /// * `caption` - Caption to display (typically 3 chars, e.g., "Mem", "Swp", "Tsk")
 /// * `segments` - Colored segments to draw (from left to right)
 /// * `total` - Denominator for calculating percentages
 /// * `text` - Text to display right-aligned inside the bar (e.g., "1.5G/8.0G")
-#[allow(clippy::too_many_arguments)]
 pub fn draw_bar_with_text(
     crt: &mut Crt,
-    x: i32,
-    y: i32,
-    width: i32,
+    area: MeterArea,
     caption: &str,
     segments: &[BarSegment],
     total: f64,
     text: &str,
 ) {
+    let MeterArea { x, y, width, .. } = area;
     use crate::ui::ColorElement;
 
     let caption_attr = crt.color(ColorElement::MeterText);
@@ -946,7 +959,8 @@ pub fn draw_bar_with_text(
 
 /// Draw a bar meter
 /// Note: values contains (percentage, attr) where attr is already a color attribute from crt.color()
-pub fn draw_bar(crt: &mut Crt, x: i32, y: i32, width: i32, values: &[(f64, i32)], total: f64) {
+pub fn draw_bar(crt: &mut Crt, area: MeterArea, values: &[(f64, i32)], total: f64) {
+    let MeterArea { x, y, width, .. } = area;
     use crate::ui::ColorElement;
 
     // Need at least 3 chars for brackets and one char of content: [x]
@@ -1053,21 +1067,16 @@ const PIXPERROW_UTF8: i32 = 4;
 ///
 /// # Arguments
 /// * `crt` - Terminal context
-/// * `x` - X position
-/// * `y` - Y position (top of graph)
-/// * `width` - Total width including caption
-/// * `height` - Height in rows (typically 4)
+/// * `area` - Where to draw: position, total width including caption, and height in rows
 /// * `graph_data` - Historical data to display
 /// * `caption` - Caption to display (3 chars)
-pub fn draw_graph(
-    crt: &mut Crt,
-    x: i32,
-    y: i32,
-    width: i32,
-    height: i32,
-    graph_data: &GraphData,
-    caption: &str,
-) {
+pub fn draw_graph(crt: &mut Crt, area: MeterArea, graph_data: &GraphData, caption: &str) {
+    let MeterArea {
+        x,
+        y,
+        width,
+        height,
+    } = area;
     use crate::ui::ColorElement;
 
     let meter_text_attr = crt.color(ColorElement::MeterText);
@@ -1174,24 +1183,23 @@ pub fn draw_graph(
 ///
 /// # Arguments
 /// * `crt` - Terminal context
-/// * `x` - X position
-/// * `y` - Y position (top of graph)
-/// * `width` - Total width including caption
-/// * `height` - Height in rows (typically 4)
+/// * `area` - Where to draw: position, total width including caption, and height in rows
 /// * `graph_data` - Historical data to display
 /// * `caption` - Caption to display (3 chars)
 /// * `graph_color` - Color attribute to use for the graph
-#[allow(clippy::too_many_arguments)]
 pub fn draw_graph_colored(
     crt: &mut Crt,
-    x: i32,
-    y: i32,
-    width: i32,
-    height: i32,
+    area: MeterArea,
     graph_data: &GraphData,
     caption: &str,
     graph_color: u32,
 ) {
+    let MeterArea {
+        x,
+        y,
+        width,
+        height,
+    } = area;
     use crate::ui::ColorElement;
 
     let meter_text_attr = crt.color(ColorElement::MeterText);
@@ -1290,21 +1298,21 @@ pub fn draw_graph_colored(
 ///
 /// # Arguments
 /// * `crt` - Terminal context
-/// * `x` - X position
-/// * `y` - Y position (top of graph)
-/// * `width` - Total width including caption
-/// * `height` - Height in rows (typically 4)
+/// * `area` - Where to draw: position, total width including caption, and height in rows
 /// * `graph_data` - Historical data to display (raw values, not pre-normalized)
 /// * `caption` - Caption to display (3 chars)
 pub fn draw_graph_self_scaling(
     crt: &mut Crt,
-    x: i32,
-    y: i32,
-    width: i32,
-    height: i32,
+    area: MeterArea,
     graph_data: &GraphData,
     caption: &str,
 ) {
+    let MeterArea {
+        x,
+        y,
+        width,
+        height,
+    } = area;
     use crate::ui::ColorElement;
 
     let meter_text_attr = crt.color(ColorElement::MeterText);
@@ -1445,27 +1453,26 @@ fn find_segment_at_pixel_slice(
 ///
 /// # Arguments
 /// * `crt` - Terminal context
-/// * `x` - X position
-/// * `y` - Y position (top of graph)
-/// * `width` - Total width including caption
-/// * `height` - Height in rows (typically 4)
+/// * `area` - Where to draw: position, total width including caption, and height in rows
 /// * `graph_data` - Historical stacked data (implements StackedGraphValues)
 /// * `caption` - Caption to display (3 chars)
 /// * `segment_colors` - Color attributes for each segment (bottom to top)
 /// * `max_scale` - Optional max scale for self-scaling graphs. When Some(val), values are
 ///   normalized by dividing by val. When None, values are assumed to be 0-1 range.
-#[allow(clippy::too_many_arguments)]
 pub fn draw_stacked_graph_generic<T: StackedGraphValues>(
     crt: &mut Crt,
-    x: i32,
-    y: i32,
-    width: i32,
-    height: i32,
+    area: MeterArea,
     graph_data: &T,
     caption: &str,
     segment_colors: &[u32],
     max_scale: Option<f64>,
 ) {
+    let MeterArea {
+        x,
+        y,
+        width,
+        height,
+    } = area;
     use crate::ui::ColorElement;
 
     let meter_text_attr = crt.color(ColorElement::MeterText);
@@ -1598,35 +1605,18 @@ pub fn draw_stacked_graph_generic<T: StackedGraphValues>(
 ///
 /// # Arguments
 /// * `crt` - Terminal context
-/// * `x` - X position
-/// * `y` - Y position (top of graph)
-/// * `width` - Total width including caption
-/// * `height` - Height in rows (typically 4)
+/// * `area` - Where to draw: position, total width including caption, and height in rows
 /// * `graph_data` - Historical stacked data to display
 /// * `caption` - Caption to display (3 chars)
 /// * `segment_colors` - Color attributes for each segment (bottom to top)
-#[allow(clippy::too_many_arguments)]
 pub fn draw_stacked_graph(
     crt: &mut Crt,
-    x: i32,
-    y: i32,
-    width: i32,
-    height: i32,
+    area: MeterArea,
     graph_data: &StackedGraphData,
     caption: &str,
     segment_colors: &[u32; STACKED_GRAPH_SEGMENTS],
 ) {
-    draw_stacked_graph_generic(
-        crt,
-        x,
-        y,
-        width,
-        height,
-        graph_data,
-        caption,
-        segment_colors,
-        None,
-    )
+    draw_stacked_graph_generic(crt, area, graph_data, caption, segment_colors, None)
 }
 
 /// Draw a CPU stacked graph meter using Braille characters with multiple colored segments
@@ -1636,35 +1626,18 @@ pub fn draw_stacked_graph(
 ///
 /// # Arguments
 /// * `crt` - Terminal context
-/// * `x` - X position
-/// * `y` - Y position (top of graph)
-/// * `width` - Total width including caption
-/// * `height` - Height in rows (typically 4)
+/// * `area` - Where to draw: position, total width including caption, and height in rows
 /// * `graph_data` - Historical CPU stacked data to display
 /// * `caption` - Caption to display (3 chars)
 /// * `segment_colors` - Color attributes for each segment (bottom to top)
-#[allow(clippy::too_many_arguments)]
 pub fn draw_cpu_stacked_graph(
     crt: &mut Crt,
-    x: i32,
-    y: i32,
-    width: i32,
-    height: i32,
+    area: MeterArea,
     graph_data: &CpuStackedGraphData,
     caption: &str,
     segment_colors: &[u32; CPU_STACKED_GRAPH_SEGMENTS],
 ) {
-    draw_stacked_graph_generic(
-        crt,
-        x,
-        y,
-        width,
-        height,
-        graph_data,
-        caption,
-        segment_colors,
-        None,
-    )
+    draw_stacked_graph_generic(crt, area, graph_data, caption, segment_colors, None)
 }
 
 /// Draw a Swap stacked graph meter using Braille characters with multiple colored segments
@@ -1674,35 +1647,18 @@ pub fn draw_cpu_stacked_graph(
 ///
 /// # Arguments
 /// * `crt` - Terminal context
-/// * `x` - X position
-/// * `y` - Y position (top of graph)
-/// * `width` - Total width including caption
-/// * `height` - Height in rows (typically 4)
+/// * `area` - Where to draw: position, total width including caption, and height in rows
 /// * `graph_data` - Historical Swap stacked data to display
 /// * `caption` - Caption to display (3 chars)
 /// * `segment_colors` - Color attributes for each segment (bottom to top)
-#[allow(clippy::too_many_arguments)]
 pub fn draw_swap_stacked_graph(
     crt: &mut Crt,
-    x: i32,
-    y: i32,
-    width: i32,
-    height: i32,
+    area: MeterArea,
     graph_data: &SwapStackedGraphData,
     caption: &str,
     segment_colors: &[u32; SWAP_STACKED_GRAPH_SEGMENTS],
 ) {
-    draw_stacked_graph_generic(
-        crt,
-        x,
-        y,
-        width,
-        height,
-        graph_data,
-        caption,
-        segment_colors,
-        None,
-    )
+    draw_stacked_graph_generic(crt, area, graph_data, caption, segment_colors, None)
 }
 
 /// Draw a Load stacked graph meter using Braille characters with multiple colored segments
@@ -1712,24 +1668,18 @@ pub fn draw_swap_stacked_graph(
 ///
 /// # Arguments
 /// * `crt` - Terminal context
-/// * `x` - X position
-/// * `y` - Y position (top of graph)
-/// * `width` - Total width including caption
-/// * `height` - Height in rows (typically 4)
+/// * `area` - Where to draw: position, total width including caption, and height in rows
 /// * `graph_data` - Historical Load stacked data to display
 /// * `caption` - Caption to display (3 chars)
 /// * `segment_colors` - Color attributes for each segment (bottom to top)
-#[allow(clippy::too_many_arguments)]
 pub fn draw_load_stacked_graph(
     crt: &mut Crt,
-    x: i32,
-    y: i32,
-    width: i32,
-    height: i32,
+    area: MeterArea,
     graph_data: &LoadStackedGraphData,
     caption: &str,
     segment_colors: &[u32; LOAD_STACKED_GRAPH_SEGMENTS],
 ) {
+    let width = area.width;
     // For self-scaling, compute max_sum from visible data
     let caption_len = 3;
     let graph_width = (width - caption_len).max(0) as usize;
@@ -1751,10 +1701,7 @@ pub fn draw_load_stacked_graph(
 
     draw_stacked_graph_generic(
         crt,
-        x,
-        y,
-        width,
-        height,
+        area,
         graph_data,
         caption,
         segment_colors,
@@ -1769,24 +1716,18 @@ pub fn draw_load_stacked_graph(
 ///
 /// # Arguments
 /// * `crt` - Terminal context
-/// * `x` - X position
-/// * `y` - Y position (top of graph)
-/// * `width` - Total width including caption
-/// * `height` - Height in rows (typically 4)
+/// * `area` - Where to draw: position, total width including caption, and height in rows
 /// * `graph_data` - Historical Tasks stacked data to display
 /// * `caption` - Caption to display (3 chars)
 /// * `segment_colors` - Color attributes for each segment (bottom to top)
-#[allow(clippy::too_many_arguments)]
 pub fn draw_tasks_stacked_graph(
     crt: &mut Crt,
-    x: i32,
-    y: i32,
-    width: i32,
-    height: i32,
+    area: MeterArea,
     graph_data: &TasksStackedGraphData,
     caption: &str,
     segment_colors: &[u32; TASKS_STACKED_GRAPH_SEGMENTS],
 ) {
+    let width = area.width;
     // For self-scaling, compute max_sum from visible data
     let caption_len = 3;
     let graph_width = (width - caption_len).max(0) as usize;
@@ -1808,10 +1749,7 @@ pub fn draw_tasks_stacked_graph(
 
     draw_stacked_graph_generic(
         crt,
-        x,
-        y,
-        width,
-        height,
+        area,
         graph_data,
         caption,
         segment_colors,
@@ -1900,12 +1838,11 @@ fn draw_led_digit(crt: &mut Crt, x: i32, y: i32, digit: u8) {
 ///
 /// # Arguments
 /// * `crt` - Terminal context
-/// * `x` - X position
-/// * `y` - Y position (top of LED display, 3 rows tall)
-/// * `width` - Total width
+/// * `area` - Where to draw: position, total width including caption, and height in rows
 /// * `caption` - Caption to display
 /// * `text` - Text to display as LED digits (digits are rendered as LED, other chars as-is)
-pub fn draw_led(crt: &mut Crt, x: i32, y: i32, width: i32, caption: &str, text: &str) {
+pub fn draw_led(crt: &mut Crt, area: MeterArea, caption: &str, text: &str) {
+    let MeterArea { x, y, width, .. } = area;
     use crate::ui::ColorElement;
 
     // Y position for non-digit text (caption and symbols like %, /, .)

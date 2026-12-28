@@ -1,8 +1,9 @@
 //! Memory Meter
 
 use super::{
-    BarSegment, GraphData, Meter, MeterMode, STACKED_GRAPH_SEGMENTS, StackedGraphData, TextSegment,
-    draw_bar_with_text, draw_graph, draw_stacked_graph, draw_text_segments, human_unit,
+    BarSegment, GraphData, Meter, MeterArea, MeterMode, STACKED_GRAPH_SEGMENTS, StackedGraphData,
+    TextSegment, draw_bar_with_text, draw_graph, draw_stacked_graph, draw_text_segments,
+    human_unit,
 };
 use crate::core::{Machine, Settings};
 use crate::ui::ColorElement;
@@ -75,15 +76,8 @@ impl Meter for MemoryMeter {
         self.available = machine.available_mem as f64;
     }
 
-    fn draw(
-        &mut self,
-        crt: &mut Crt,
-        _machine: &Machine,
-        settings: &Settings,
-        x: i32,
-        y: i32,
-        width: i32,
-    ) {
+    fn draw(&mut self, crt: &mut Crt, _machine: &Machine, settings: &Settings, area: MeterArea) {
+        let MeterArea { x, y, .. } = area;
         match self.mode {
             MeterMode::Bar => {
                 // Get color attributes
@@ -123,7 +117,7 @@ impl Meter for MemoryMeter {
                     });
                 }
 
-                draw_bar_with_text(crt, x, y, width, "Mem", &segments, self.total, &text);
+                draw_bar_with_text(crt, area, "Mem", &segments, self.total, &text);
             }
             MeterMode::Text => {
                 // Extract all colors BEFORE building segments
@@ -268,7 +262,7 @@ impl Meter for MemoryMeter {
                     text.push_str(&format!(" available:{}", human_unit(self.available)));
                 }
 
-                super::draw_led(crt, x, y, width, "Mem", &text);
+                super::draw_led(crt, area, "Mem", &text);
             }
             MeterMode::Graph => {
                 // Calculate memory usage as percentage (normalized to 0.0-1.0)
@@ -288,7 +282,7 @@ impl Meter for MemoryMeter {
                 self.graph_data.record(normalized, settings.delay * 100);
 
                 // Draw the graph
-                draw_graph(crt, x, y, width, self.height(), &self.graph_data, "Mem");
+                draw_graph(crt, area, &self.graph_data, "Mem");
             }
             MeterMode::StackedGraph => {
                 // Calculate memory usage segments as percentages (normalized to 0.0-1.0)
@@ -319,16 +313,7 @@ impl Meter for MemoryMeter {
                 ];
 
                 // Draw the stacked graph
-                draw_stacked_graph(
-                    crt,
-                    x,
-                    y,
-                    width,
-                    self.height(),
-                    &self.stacked_graph_data,
-                    "Mem",
-                    &segment_colors,
-                );
+                draw_stacked_graph(crt, area, &self.stacked_graph_data, "Mem", &segment_colors);
             }
         }
     }
