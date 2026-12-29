@@ -26,6 +26,8 @@
 //!           │ ┌──────────────────────────────────────────────┐
 //!           └─│ Parallel collection:                         │
 //!             │ - Battery: pmset / sysfs reads               │
+//!             │ - PSI: /proc/pressure files                  │
+//!             │ - SELinux: selinuxfs mount and mode          │
 //!             │ - GPU: nvidia-smi (future)                   │
 //!             │ - etc.                                       │
 //!             └──────────────────────────────────────────────┘
@@ -44,12 +46,16 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 use super::battery_meter::ACPresence;
+use super::pressure_stall_meter::{PsiLines, PsiResource};
+use super::selinux_meter::SelinuxState;
 
 /// Unique identifier for meter types that need expensive data
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum MeterDataId {
     Battery,
-    // Future: Gpu, SystemdServices, etc.
+    /// One /proc/pressure file, shared by its "some" and "full" meters
+    Pressure(PsiResource),
+    SELinux,
 }
 
 /// Expensive data collected for meters
@@ -61,11 +67,25 @@ pub enum MeterExpensiveData {
         ac_presence: ACPresence,
         available: bool,
     },
-    // Future variants for GPU, systemd, etc.
+    /// Both lines of a /proc/pressure file
+    Pressure(PsiLines),
+    SELinux(SelinuxState),
 }
 
 /// Result map from background collection
 pub type MeterDataMap = HashMap<MeterDataId, MeterExpensiveData>;
+
+impl MeterDataId {
+    /// Whether collecting this is a few small file reads, cheap enough for
+    /// the UI thread when a meter first needs it (no subprocess)
+    pub fn is_cheap(self) -> bool {
+        match self {
+            // pmset on macOS; a few sysfs reads elsewhere
+            Self::Battery => !cfg!(target_os = "macos"),
+            Self::Pressure(_) | Self::SELinux => true,
+        }
+    }
+}
 
 /// Background scanner for meter data
 #[derive(Debug)]
@@ -128,6 +148,16 @@ impl Default for MeterBackgroundScanner {
     }
 }
 
+/// Collect the requested data on the calling thread. The header uses this
+/// for data it has never had, so a new meter has it on its first frame; it
+/// avoids the rayon pool, which the process scan may be keeping busy.
+pub fn collect_meter_data_now(requested: &[MeterDataId]) -> MeterDataMap {
+    requested
+        .iter()
+        .filter_map(|&id| collect_for_meter(id).map(|data| (id, data)))
+        .collect()
+}
+
 /// Collect expensive data for all requested meters in parallel
 fn collect_meter_data(requested: &[MeterDataId]) -> MeterDataMap {
     requested
@@ -143,6 +173,10 @@ fn collect_meter_data(requested: &[MeterDataId]) -> MeterDataMap {
 fn collect_for_meter(id: MeterDataId) -> Option<MeterExpensiveData> {
     match id {
         MeterDataId::Battery => collect_battery_data(),
+        MeterDataId::Pressure(resource) => {
+            Some(MeterExpensiveData::Pressure(PsiLines::read(resource)))
+        }
+        MeterDataId::SELinux => Some(MeterExpensiveData::SELinux(SelinuxState::current())),
     }
 }
 

@@ -204,6 +204,10 @@ pub enum ColorElement {
     LoadAverageFifteen,
     LoadAverageFive,
     LoadAverageOne,
+    /// Pressure stall averages over 10, 60 and 300 seconds
+    PressureStallTen,
+    PressureStallSixty,
+    PressureStallThreeHundred,
     CheckBox,
     CheckMark,
     CheckText,

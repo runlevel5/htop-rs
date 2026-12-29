@@ -7,15 +7,21 @@ use crate::core::{Machine, Settings};
 use crate::ui::{ColorElement, Crt};
 
 /// ZFS ARC Meter - displays ZFS Adaptive Replacement Cache statistics
-#[derive(Debug, Default)]
+#[derive(Debug)]
 pub struct ZfsArcMeter {
     mode: MeterMode,
+}
+
+impl Default for ZfsArcMeter {
+    fn default() -> Self {
+        Self::new()
+    }
 }
 
 impl ZfsArcMeter {
     pub fn new() -> Self {
         Self {
-            mode: MeterMode::Bar,
+            mode: MeterMode::Text, // as C htop
         }
     }
 }
@@ -60,15 +66,21 @@ impl Meter for ZfsArcMeter {
 }
 
 /// ZFS Compressed ARC Meter - displays ZFS Compressed ARC statistics
-#[derive(Debug, Default)]
+#[derive(Debug)]
 pub struct ZfsCompressedArcMeter {
     mode: MeterMode,
+}
+
+impl Default for ZfsCompressedArcMeter {
+    fn default() -> Self {
+        Self::new()
+    }
 }
 
 impl ZfsCompressedArcMeter {
     pub fn new() -> Self {
         Self {
-            mode: MeterMode::Bar,
+            mode: MeterMode::Text, // as C htop
         }
     }
 }
@@ -120,14 +132,13 @@ mod tests {
     #[test]
     fn test_zfs_arc_meter_new() {
         let meter = ZfsArcMeter::new();
-        assert_eq!(meter.mode, MeterMode::Bar);
+        assert_eq!(meter.mode, MeterMode::Text);
     }
 
     #[test]
     fn test_zfs_arc_meter_default() {
         let meter = ZfsArcMeter::default();
-        // MeterMode::default() is Bar
-        assert_eq!(meter.mode, MeterMode::Bar);
+        assert_eq!(meter.mode, MeterMode::Text);
     }
 
     #[test]
@@ -145,10 +156,10 @@ mod tests {
     #[test]
     fn test_zfs_arc_meter_mode() {
         let mut meter = ZfsArcMeter::new();
-        assert_eq!(meter.mode(), MeterMode::Bar);
-
-        meter.set_mode(MeterMode::Text);
         assert_eq!(meter.mode(), MeterMode::Text);
+
+        meter.set_mode(MeterMode::Bar);
+        assert_eq!(meter.mode(), MeterMode::Bar);
     }
 
     #[test]
@@ -163,14 +174,13 @@ mod tests {
     #[test]
     fn test_zfs_compressed_arc_meter_new() {
         let meter = ZfsCompressedArcMeter::new();
-        assert_eq!(meter.mode, MeterMode::Bar);
+        assert_eq!(meter.mode, MeterMode::Text);
     }
 
     #[test]
     fn test_zfs_compressed_arc_meter_default() {
         let meter = ZfsCompressedArcMeter::default();
-        // MeterMode::default() is Bar
-        assert_eq!(meter.mode, MeterMode::Bar);
+        assert_eq!(meter.mode, MeterMode::Text);
     }
 
     #[test]
@@ -188,10 +198,10 @@ mod tests {
     #[test]
     fn test_zfs_compressed_arc_meter_mode() {
         let mut meter = ZfsCompressedArcMeter::new();
-        assert_eq!(meter.mode(), MeterMode::Bar);
-
-        meter.set_mode(MeterMode::Text);
         assert_eq!(meter.mode(), MeterMode::Text);
+
+        meter.set_mode(MeterMode::Bar);
+        assert_eq!(meter.mode(), MeterMode::Bar);
     }
 
     #[test]

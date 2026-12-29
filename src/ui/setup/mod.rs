@@ -2522,11 +2522,14 @@ impl SetupScreen {
 
         let meter_info = available_meters[self.meters_available_selection];
 
-        // Create meter config
+        // A new meter starts in the mode it is built with, its default (C
+        // htop's defaultMode)
+        let mode = crate::meters::MeterType::create_from_name(meter_info.name, 0)
+            .map_or(MeterMode::Bar, |meter| meter.mode().into());
         let config = MeterConfig {
             name: meter_info.name.to_string(),
             param: 0,
-            mode: MeterMode::Bar,
+            mode,
         };
 
         // Ensure column exists

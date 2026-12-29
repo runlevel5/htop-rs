@@ -154,8 +154,8 @@ pub fn scan_disk_io(machine: &mut Machine) {
     }
     #[cfg(target_os = "macos")]
     {
-        // TODO: macOS disk IO statistics
-        let _ = machine;
+        // TODO: macOS disk IO statistics; until then the meters say "no data"
+        machine.mark_disk_io_unavailable();
     }
     #[cfg(target_os = "aix")]
     {
@@ -217,7 +217,7 @@ pub fn get_system_info(machine: &mut Machine) {
 /// This runs on every refresh cycle, even while process updates are paused,
 /// so the meters keep refreshing independently of the process table.
 pub fn scan_system(machine: &mut Machine) {
-    // Update timing first - disk/network IO meters need realtime_ms for rate calculations
+    // Update timing first: the disk and network IO meters compute rates from it
     machine.scan();
 
     scan_cpu(machine);
