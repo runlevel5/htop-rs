@@ -51,6 +51,13 @@ pub struct SwapColors {
     pub cache: attr_t,
 }
 
+/// Colours for the zram meter's stacked segments
+#[derive(Debug, Clone, Copy)]
+pub struct ZramColors {
+    pub compressed: attr_t,
+    pub uncompressed: attr_t,
+}
+
 /// Colours for the file descriptor meter
 #[derive(Debug, Clone, Copy)]
 pub struct FdColors {
@@ -125,6 +132,9 @@ pub struct Palette {
     pub cpu: CpuColors,
     pub memory: MemoryColors,
     pub swap: SwapColors,
+    /// Used huge pages of up to four page sizes, smallest first
+    pub huge_pages: [attr_t; 4],
+    pub zram: ZramColors,
     pub fd: FdColors,
     pub io_read: attr_t,
     pub io_write: attr_t,
@@ -234,6 +244,16 @@ impl Palette {
                 used: fg(COLOR_RED),
                 cache: fg(COLOR_YELLOW),
             },
+            huge_pages: [
+                fg(COLOR_GREEN),
+                fg(COLOR_YELLOW),
+                fg(COLOR_RED),
+                fg(COLOR_BLUE) | A_BOLD,
+            ],
+            zram: ZramColors {
+                compressed: fg(COLOR_BLUE) | A_BOLD,
+                uncompressed: fg(COLOR_YELLOW),
+            },
             fd: FdColors {
                 used: fg(COLOR_GREEN),
                 max: fg(COLOR_BLUE) | A_BOLD,
@@ -316,6 +336,11 @@ impl Palette {
             swap: SwapColors {
                 used: A_BOLD,
                 cache: A_NORMAL,
+            },
+            huge_pages: [A_BOLD, A_NORMAL, A_REVERSE | A_BOLD, A_REVERSE],
+            zram: ZramColors {
+                compressed: A_NORMAL,
+                uncompressed: A_NORMAL,
             },
             fd: FdColors {
                 used: A_BOLD,
@@ -400,6 +425,16 @@ impl Palette {
                 used: on(COLOR_RED, w),
                 cache: on(COLOR_YELLOW, w),
             },
+            huge_pages: [
+                on(COLOR_GREEN, w),
+                on(COLOR_YELLOW, w),
+                on(COLOR_RED, w),
+                on(COLOR_BLUE, w),
+            ],
+            zram: ZramColors {
+                compressed: on(COLOR_CYAN, w),
+                uncompressed: on(COLOR_YELLOW, w),
+            },
             fd: FdColors {
                 used: on(COLOR_GREEN, w),
                 max: on(COLOR_BLUE, w),
@@ -481,6 +516,16 @@ impl Palette {
             swap: SwapColors {
                 used: fg(COLOR_RED),
                 cache: fg(COLOR_YELLOW),
+            },
+            huge_pages: [
+                fg(COLOR_GREEN),
+                fg(COLOR_YELLOW),
+                fg(COLOR_RED),
+                fg(COLOR_BLUE),
+            ],
+            zram: ZramColors {
+                compressed: fg(COLOR_CYAN),
+                uncompressed: fg(COLOR_YELLOW),
             },
             fd: FdColors {
                 used: fg(COLOR_GREEN),
@@ -565,6 +610,16 @@ impl Palette {
                 used: on(COLOR_RED, b),
                 cache: on(COLOR_YELLOW, b),
             },
+            huge_pages: [
+                on(COLOR_GREEN, b) | A_BOLD,
+                on(COLOR_YELLOW, b) | A_BOLD,
+                on(COLOR_RED, b) | A_BOLD,
+                on(COLOR_WHITE, b) | A_BOLD,
+            ],
+            zram: ZramColors {
+                compressed: on(COLOR_CYAN, b),
+                uncompressed: on(COLOR_YELLOW, b),
+            },
             fd: FdColors {
                 used: on(COLOR_GREEN, b),
                 max: on(COLOR_RED, b) | A_BOLD,
@@ -646,6 +701,16 @@ impl Palette {
             swap: SwapColors {
                 used: fg(COLOR_RED),
                 cache: fg(COLOR_YELLOW),
+            },
+            huge_pages: [
+                fg(COLOR_GREEN),
+                fg(COLOR_YELLOW),
+                fg(COLOR_RED),
+                fg(COLOR_BLUE),
+            ],
+            zram: ZramColors {
+                compressed: fg(COLOR_BLUE),
+                uncompressed: fg(COLOR_YELLOW),
             },
             fd: FdColors {
                 used: fg(COLOR_GREEN),
@@ -753,6 +818,11 @@ impl Palette {
             swap: SwapColors {
                 used: A_BOLD,
                 cache: A_NORMAL,
+            },
+            huge_pages: [A_BOLD, A_NORMAL, cyan | A_BOLD, cyan | A_BOLD],
+            zram: ZramColors {
+                compressed: A_NORMAL,
+                uncompressed: A_NORMAL,
             },
             fd: FdColors {
                 used: A_BOLD,
@@ -879,6 +949,12 @@ pub fn derive(p: &Palette) -> Vec<attr_t> {
     set(E::MemoryCache, p.memory.cache);
     set(E::Swap, p.swap.used);
     set(E::SwapCache, p.swap.cache);
+    set(E::HugePage1, p.huge_pages[0]);
+    set(E::HugePage2, p.huge_pages[1]);
+    set(E::HugePage3, p.huge_pages[2]);
+    set(E::HugePage4, p.huge_pages[3]);
+    set(E::ZramCompressed, p.zram.compressed);
+    set(E::ZramUncompressed, p.zram.uncompressed);
     set(E::FileDescriptorUsed, p.fd.used);
     set(E::FileDescriptorMax, p.fd.max);
     set(E::MeterValueIORead, p.io_read);

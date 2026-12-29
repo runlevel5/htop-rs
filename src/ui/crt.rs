@@ -232,6 +232,13 @@ pub enum ColorElement {
     ScreensCurText,
     FileDescriptorUsed,
     FileDescriptorMax,
+    /// Used huge pages, one colour per page size (smallest first)
+    HugePage1,
+    HugePage2,
+    HugePage3,
+    HugePage4,
+    ZramCompressed,
+    ZramUncompressed,
     PanelEdit,
     Disabled, // Dimmed/disabled text (e.g., for actions requiring root)
     Last,     // Sentinel value for array sizing

@@ -9,7 +9,7 @@ described in [IMPROVEMENTS.md](IMPROVEMENTS.md) and
 ## Unimplemented Meters
 
 The following meters have stub implementations that display "Not implemented".
-Total: **7 meters** in 5 files.
+Total: **5 meters** in 3 files.
 
 ### Cross-platform meters (1)
 
@@ -17,12 +17,10 @@ Total: **7 meters** in 5 files.
 |-------|------|-------------|
 | GPU | `gpu_meter.rs` | GPU utilization (requires driver-specific code) |
 
-### Linux-only meters (6)
+### Linux-only meters (4)
 
 | Meter | File | Description |
 |-------|------|-------------|
-| HugePages | `hugepages_meter.rs` | HugePages memory usage |
-| Zram | `zram_meter.rs` | Zram compressed memory stats |
 | Systemd | `systemd_meter.rs` | Systemd system state |
 | SystemdUser | `systemd_meter.rs` | Systemd user session state |
 | ZFSARC | `zfs_arc_meter.rs` | ZFS ARC cache statistics |
@@ -34,10 +32,10 @@ Total: **7 meters** in 5 files.
 - **ZFS meters** require `/proc/spl/kstat/zfs/arcstats` (ZFS on Linux)
 - **GPU meter** is complex due to driver-specific interfaces (see GPU metrics section below)
 - **Colours**: every colour comes from a semantic role in `src/ui/palette.rs`.
-  The ZFS, Zram and HugePages meters need series roles added there (one per
-  segment, like `MemoryColors`), not per-scheme colour assignments. The old
-  `Zfs*`, `Zram*` and `HugePage*` colour elements were removed because
-  nothing used them. (PSI's three averages use the existing recency roles,
+  The ZFS meters need series roles added there (one per segment, like
+  `MemoryColors`, `ZramColors` and `huge_pages`), not per-scheme colour
+  assignments. The old `Zfs*` colour elements were removed because nothing
+  used them. (PSI's three averages use the existing recency roles,
   `value_strong`, `value` and `value_weak`, as C htop's colours match the
   load averages' in every scheme.)
 - Slow reads belong in the background scanners (`platform/bg_scanner.rs`,
