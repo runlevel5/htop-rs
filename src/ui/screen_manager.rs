@@ -695,11 +695,14 @@ impl ScreenManager {
         machine.apply_table_snapshot(snapshot);
 
         // Only allow sorting when sort_timeout has elapsed (like C htop)
-        // This defers sorting during rapid user interaction
-        if self.sort_timeout == 0 || self.settings.tree_view {
-            machine.needs_sort = true;
+        // This defers sorting during rapid user interaction. Tree view orders
+        // the rows itself (leaving it sorts the list again).
+        if !self.settings.tree_view {
+            if self.sort_timeout == 0 {
+                machine.needs_sort = true;
+            }
+            machine.sort_if_needed();
         }
-        machine.sort_if_needed();
 
         // Build tree if in tree view mode
         if self.settings.tree_view {
@@ -780,8 +783,14 @@ impl ScreenManager {
         self.table_scanner.request(request);
         if let Some(snapshot) = self.table_scanner.wait() {
             machine.apply_table_snapshot(snapshot);
-            machine.needs_sort = true;
-            machine.sort_if_needed();
+            // Tree view orders the rows itself (built below); the list is
+            // sorted on leaving it, so no sort is pending
+            if self.settings.tree_view {
+                machine.needs_sort = false;
+            } else {
+                machine.needs_sort = true;
+                machine.sort_if_needed();
+            }
         }
         self.header.update(machine);
         self.last_update = Instant::now();
@@ -1211,6 +1220,7 @@ impl ScreenManager {
                     machine.processes.expand_tree(pid);
                     let (sort_key, ascending) = self.get_tree_sort_settings();
                     machine.processes.build_tree(sort_key, ascending);
+                    self.main_panel.invalidate_display_list();
                 }
                 return HandlerResult::Handled;
             }
@@ -1222,6 +1232,7 @@ impl ScreenManager {
                     machine.processes.collapse_tree(pid);
                     let (sort_key, ascending) = self.get_tree_sort_settings();
                     machine.processes.build_tree(sort_key, ascending);
+                    self.main_panel.invalidate_display_list();
                 }
                 return HandlerResult::Handled;
             }
@@ -1231,6 +1242,7 @@ impl ScreenManager {
                     machine.processes.toggle_all_tree();
                     let (sort_key, ascending) = self.get_tree_sort_settings();
                     machine.processes.build_tree(sort_key, ascending);
+                    self.main_panel.invalidate_display_list();
                 }
                 return HandlerResult::Handled;
             }
@@ -1290,9 +1302,12 @@ impl ScreenManager {
                     screen.direction = -screen.direction;
                     machine.sort_descending = !machine.sort_descending;
                     self.settings.sort_descending = machine.sort_descending;
-                    // Sort immediately so the display updates right away
-                    let ascending = !machine.sort_descending;
-                    machine.processes.sort_by(machine.sort_key, ascending);
+                    // Sort immediately so the display updates right away (in a
+                    // tree always by PID, leaving the tree sorts the list)
+                    if !self.settings.tree_view {
+                        let ascending = !machine.sort_descending;
+                        machine.processes.sort_by(machine.sort_key, ascending);
+                    }
                 }
                 self.settings.changed = true;
                 // Process order changed, need full redraw
@@ -1556,6 +1571,7 @@ impl ScreenManager {
             machine
                 .processes
                 .sort_by(machine.sort_key, !machine.sort_descending);
+            machine.needs_sort = false;
         }
         self.main_panel.invalidate_display_list();
     }
@@ -1570,19 +1586,12 @@ impl ScreenManager {
         let screen = &mut self.settings.screens[self.settings.active_screen];
         screen.tree_view = self.settings.tree_view;
 
-        if self.settings.tree_view {
-            // Entering tree view
-            if !self.settings.current_screen().all_branches_collapsed {
-                // Expand all branches by default (like C htop)
-                machine.processes.expand_all();
-            }
-            // Build the tree structure
-            let (sort_key, ascending) = self.get_tree_sort_settings();
-            machine.processes.build_tree(sort_key, ascending);
+        // Entering tree view expands all branches by default (like C htop)
+        if self.settings.tree_view && !self.settings.current_screen().all_branches_collapsed {
+            machine.processes.expand_all();
         }
-
-        // Invalidate display list since tree/list order is different
-        self.main_panel.invalidate_display_list();
+        // Build the tree, or sort the list again (the tree leaves it unsorted)
+        self.order_for_active_screen(machine);
         // Force full redraw since the entire process list display changed
         self.main_panel.needs_redraw = true;
 
