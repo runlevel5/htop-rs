@@ -239,9 +239,3 @@ pub fn scan_tables(machine: &mut Machine) {
     // Note: update_processes() is called by the UI layer after this
     // so it can pass CommandStrParams for building merged command strings
 }
-
-/// Perform a full scan of both system metrics and the process table
-pub fn scan(machine: &mut Machine) {
-    scan_system(machine);
-    scan_tables(machine);
-}

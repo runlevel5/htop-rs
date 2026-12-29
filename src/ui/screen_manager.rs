@@ -1743,7 +1743,36 @@ impl ScreenManager {
     /// Show setup screen
     fn show_setup(&mut self, crt: &mut Crt, machine: &mut Machine) {
         let mut setup_screen = super::setup::SetupScreen::new();
-        setup_screen.run(&mut self.settings, crt, &mut self.header, machine);
+        let setup_refreshed = setup_screen.run(
+            &mut self.settings,
+            crt,
+            &mut self.header,
+            machine,
+            self.last_update,
+        );
+        match setup_refreshed {
+            // Setup refreshed (a full delay after this screen's last refresh,
+            // so the table scanner's last scan is at least that old), and
+            // settings may have changed what the rows show: scan now, and
+            // refresh next a full delay after this. (The header may stand
+            // still for up to two delays, once.)
+            Some(_) if !self.paused => {
+                let request = self.build_scan_request(crt, machine);
+                if !self.table_scanner.request(request) {
+                    self.scan_wanted = true;
+                }
+                self.last_update = Instant::now();
+            }
+            // Paused: no table scans. Carry on from Setup's last refresh of
+            // the system data, so the next is not milliseconds after it.
+            Some(setup_last_update) => self.last_update = setup_last_update,
+            // Setup closed before its first refresh: the next one comes on
+            // this screen's usual schedule
+            None => {}
+        }
+        // The update interval may have changed; menus and info screens
+        // restore Crt's half-delay
+        crt.set_delay(self.settings.delay);
 
         // Follow the screen's settings in case Setup changed them
         self.apply_active_screen(machine);

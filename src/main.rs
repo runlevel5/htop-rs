@@ -296,7 +296,7 @@ fn main() -> Result<()> {
     let mut screen_manager = ScreenManager::new(header, &mut machine, &settings);
     screen_manager.add_panel(main_panel);
 
-    // Main loop (platform::scan is called inside run())
+    // Main loop (the scans are driven from run())
     screen_manager.run(&mut crt, &mut machine, &RUNNING)?;
 
     // Get the updated settings back from screen manager

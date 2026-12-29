@@ -528,7 +528,8 @@ mod darwin;
 pub use darwin::*;
 
 // Common interface (implemented by each platform)
-pub fn scan(machine: &mut Machine);
+pub fn scan_system(machine: &mut Machine); // CPU, memory, I/O: every tick
+pub fn scan_tables(machine: &mut Machine); // the process table: table scanner
 pub fn get_process_env(pid: i32) -> Vec<(String, String)>;
 pub fn get_uptime() -> u64;
 ```
@@ -579,7 +580,9 @@ The process table scan never runs on the UI thread. `core/table_scanner.rs`
 starts one `table-scan` thread that owns a private `Machine` holding the
 scanning state: the authoritative process list with its per-process history
 (previous CPU times, IO counters, new/tomb stamps), the username cache, the
-expensive-data background scanner and the scan clock.
+expensive-data background scanner and the scan clock. The Setup screen (F2)
+refreshes only the system data; when it closes after refreshing (and not
+paused), the main screen asks for a table scan at once.
 
 ```text
 UI thread                                   table-scan thread
