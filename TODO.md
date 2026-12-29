@@ -177,6 +177,11 @@ Found by reviews in December 2026:
   first Setup scan mixes two clocks: CPU%, I/O rates and context-switch
   counts are computed over a wrong interval. Setup should scan with the
   snapshot's clock, or keep its own previous time.
+- Setup > Screens: the rename field always draws its cursor after the last
+  character, though Left, Right, Home and End move it.
+- Setup > Screens: the screens and Active Columns lists never scroll, so
+  items past the panel's height can be neither seen nor clicked (nor a
+  column dropped last by clicking below a full list).
 - Tree view sorts every process by parent and sort key in `build_tree`, then
   sorts each sibling group again in `build_tree_branch`. Only the order of
   the roots and of PID 1's children uses the first sort, so most of that

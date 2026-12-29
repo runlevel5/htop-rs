@@ -457,6 +457,60 @@ impl Default for Settings {
 }
 
 impl Settings {
+    // Once loaded, the screen list is changed only through these (Setup
+    // does), so active_screen keeps naming the same screen whatever moves
+    // around it.
+
+    /// Insert a screen at `at` (at the end if past it)
+    pub fn insert_screen(&mut self, at: usize, screen: ScreenSettings) {
+        let was_empty = self.screens.is_empty();
+        let at = at.min(self.screens.len());
+        self.screens.insert(at, screen);
+        if was_empty {
+            self.active_screen = 0;
+        } else if self.active_screen >= at {
+            self.active_screen += 1;
+        }
+    }
+
+    /// Remove the screen at `at`, unless it is the only one. When it was the
+    /// active screen, the one that takes its place (or the new last one)
+    /// becomes active. Returns whether a screen was removed.
+    pub fn remove_screen(&mut self, at: usize) -> bool {
+        if self.screens.len() <= 1 || at >= self.screens.len() {
+            return false;
+        }
+        self.screens.remove(at);
+        if self.active_screen > at || self.active_screen >= self.screens.len() {
+            self.active_screen = self.active_screen.saturating_sub(1);
+        }
+        true
+    }
+
+    /// Move the screen at `from` so that it ends up at `to`; both must be
+    /// positions in the list, or nothing happens. Returns whether it moved.
+    pub fn move_screen(&mut self, from: usize, to: usize) -> bool {
+        let len = self.screens.len();
+        if from >= len || to >= len || from == to {
+            return false;
+        }
+        let screen = self.screens.remove(from);
+        self.screens.insert(to, screen);
+        let active = self.active_screen;
+        self.active_screen = if active == from {
+            to
+        } else {
+            // Shift as the removal and the insertion pass over it
+            let after_removal = if active > from { active - 1 } else { active };
+            if after_removal >= to {
+                after_removal + 1
+            } else {
+                after_removal
+            }
+        };
+        true
+    }
+
     pub fn new() -> Self {
         let default_meters_left = vec![
             MeterConfig {
@@ -1443,6 +1497,85 @@ fn find_config_path() -> Option<ConfigSearchResult> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Settings with screens named by `names`, `active` the active one
+    fn with_screens(names: &[&str], active: usize) -> Settings {
+        let mut settings = Settings::new();
+        settings.screens = names
+            .iter()
+            .map(|name| ScreenSettings {
+                heading: (*name).into(),
+                ..ScreenSettings::default()
+            })
+            .collect();
+        settings.active_screen = active;
+        settings
+    }
+
+    fn active_name(settings: &Settings) -> &str {
+        &settings.screens[settings.active_screen].heading
+    }
+
+    #[test]
+    fn moving_screens_keeps_the_active_screen() {
+        let names = ["a", "b", "c", "d"];
+        for from in 0..4 {
+            for to in 0..4 {
+                for active in 0..4 {
+                    let mut settings = with_screens(&names, active);
+                    settings.move_screen(from, to);
+                    assert_eq!(
+                        active_name(&settings),
+                        names[active],
+                        "{from}->{to}, {active}"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn moving_to_or_from_outside_the_list_does_nothing() {
+        let mut settings = with_screens(&["a", "b"], 0);
+        assert!(!settings.move_screen(0, 2));
+        assert!(!settings.move_screen(5, 0));
+        assert!(settings.move_screen(0, 1));
+    }
+
+    #[test]
+    fn inserting_screens_keeps_the_active_screen() {
+        for at in 0..=3 {
+            for active in 0..3 {
+                let mut settings = with_screens(&["a", "b", "c"], active);
+                settings.insert_screen(at, ScreenSettings::default());
+                assert_eq!(
+                    active_name(&settings),
+                    ["a", "b", "c"][active],
+                    "{at}, {active}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn removing_screens_keeps_a_valid_active_screen() {
+        // An earlier screen: the active one stays
+        let mut settings = with_screens(&["a", "b", "c"], 2);
+        assert!(settings.remove_screen(0));
+        assert_eq!(active_name(&settings), "c");
+        // The active one in the middle: the next takes its place
+        let mut settings = with_screens(&["a", "b", "c"], 1);
+        settings.remove_screen(1);
+        assert_eq!(active_name(&settings), "c");
+        // The active last one: the new last one
+        let mut settings = with_screens(&["a", "b", "c"], 2);
+        settings.remove_screen(2);
+        assert_eq!(active_name(&settings), "b");
+        // Never the only screen
+        let mut settings = with_screens(&["a"], 0);
+        assert!(!settings.remove_screen(0));
+        assert_eq!(settings.screens.len(), 1);
+    }
 
     // ==================== Screen / command-line Tests ====================
 

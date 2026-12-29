@@ -46,6 +46,9 @@ impl SetupCategory {
 pub enum OptionItem {
     /// Section header (non-interactive)
     Text(String),
+    /// "For current screen tab: <name>", naming the active screen as it is
+    /// now (Screens can rename, move or remove it)
+    CurrentScreenTab,
     /// Boolean checkbox
     Check {
         text: String,
@@ -95,7 +98,7 @@ impl OptionItem {
     }
 
     pub fn is_interactive(&self) -> bool {
-        !matches!(self, Self::Text(_))
+        !matches!(self, Self::Text(_) | Self::CurrentScreenTab)
     }
 
     pub fn display(&self, settings: &Settings, crt: &Crt) -> RichString {
@@ -108,6 +111,13 @@ impl OptionItem {
         match self {
             Self::Text(text) => {
                 str.append(text, bold_color);
+            }
+            Self::CurrentScreenTab => {
+                let name = settings
+                    .screens
+                    .get(settings.active_screen)
+                    .map_or("", |screen| screen.heading.as_str());
+                str.append(&format!("For current screen tab: {name}"), bold_color);
             }
             Self::Check { text, field } => {
                 let checked = field.get_bool(settings);

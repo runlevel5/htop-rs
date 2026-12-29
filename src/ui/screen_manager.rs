@@ -1742,7 +1742,7 @@ impl ScreenManager {
 
     /// Show setup screen
     fn show_setup(&mut self, crt: &mut Crt, machine: &mut Machine) {
-        let mut setup_screen = super::setup::SetupScreen::new(&self.settings);
+        let mut setup_screen = super::setup::SetupScreen::new();
         setup_screen.run(&mut self.settings, crt, &mut self.header, machine);
 
         // Follow the screen's settings in case Setup changed them
