@@ -175,8 +175,6 @@ Found by reviews in December 2026:
   stand still while it is open, and the first refresh after it averages
   per-process CPU% and I/O rates over the whole visit. It could ask the
   table scanner for snapshots, as the main screen does.
-- Setup > Screens: the rename field always draws its cursor after the last
-  character, though Left, Right, Home and End move it.
 - Setup > Screens: the screens and Active Columns lists never scroll, so
   items past the panel's height can be neither seen nor clicked (nor a
   column dropped last by clicking below a full list).

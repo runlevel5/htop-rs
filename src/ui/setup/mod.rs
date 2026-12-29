@@ -15,9 +15,9 @@ pub use types::*;
 
 use super::Crt;
 use super::crt::{
-    ColorElement, KEY_BACKSPACE, KEY_DC, KEY_DEL_MAC, KEY_DOWN, KEY_END, KEY_ENTER, KEY_F2, KEY_F4,
-    KEY_F5, KEY_F6, KEY_F7, KEY_F8, KEY_F9, KEY_F10, KEY_HOME, KEY_LEFT, KEY_MOUSE, KEY_NPAGE,
-    KEY_PPAGE, KEY_RESIZE, KEY_RIGHT, KEY_UP,
+    CURSOR_INVISIBLE, CURSOR_VISIBLE, ColorElement, KEY_BACKSPACE, KEY_DC, KEY_DEL_MAC, KEY_DOWN,
+    KEY_END, KEY_ENTER, KEY_F2, KEY_F4, KEY_F5, KEY_F6, KEY_F7, KEY_F8, KEY_F9, KEY_F10, KEY_HOME,
+    KEY_LEFT, KEY_MOUSE, KEY_NPAGE, KEY_PPAGE, KEY_RESIZE, KEY_RIGHT, KEY_UP,
 };
 use super::function_bar::FunctionBar;
 use super::header::Header;
@@ -51,6 +51,14 @@ const KEY_CTRL_N: i32 = 14; // Ctrl+N
 
 /// Maximum length for screen names (matching C htop SCREEN_NAME_LEN)
 const SCREEN_NAME_LEN: usize = 20;
+
+/// Widths of the Screens and Active Columns lists in Setup > Screens (C
+/// htop's); Available Columns takes the rest
+const SCREENS_PANEL_WIDTH: i32 = 20;
+const COLUMNS_PANEL_WIDTH: i32 = 20;
+
+/// Characters of a screen name the Screens list shows
+const RENAME_FIELD_WIDTH: usize = (SCREENS_PANEL_WIDTH - 1) as usize;
 
 /// Setup screen manager
 pub struct SetupScreen {
@@ -130,6 +138,8 @@ pub struct SetupScreen {
     screens_rename_buffer: String,
     /// Cursor position in rename buffer
     screens_rename_cursor: usize,
+    /// First character of the rename field in view, kept between keys
+    screens_rename_scroll: usize,
 }
 
 impl SetupScreen {
@@ -379,6 +389,7 @@ impl SetupScreen {
             screens_renaming: false,
             screens_rename_buffer: String::new(),
             screens_rename_cursor: 0,
+            screens_rename_scroll: 0,
         }
     }
 
@@ -605,6 +616,28 @@ impl SetupScreen {
 
         // Draw function bar
         self.draw_function_bar(crt, settings);
+
+        // While a screen is renamed, the terminal cursor marks the edit
+        // position (as C htop's Screens panel does), if its row is in view
+        // (the list shows the first h - 1 screens)
+        if self.category == SetupCategory::Screens
+            && self.focus == 1
+            && self.screens_panel_focus == 0
+            && self.screens_renaming
+            && (self.screens_selection as i32) < self.content_panel.h - 1
+        {
+            let (_, column) = self.rename_view();
+            let row = self.screens_selection as i32;
+            let x = self.content_panel.x + column as i32;
+            if x < crt.width() {
+                crt.mv(self.content_panel.y + 1 + row, x);
+                crt.curs_set(CURSOR_VISIBLE);
+            } else {
+                crt.curs_set(CURSOR_INVISIBLE);
+            }
+        } else {
+            crt.curs_set(CURSOR_INVISIBLE);
+        }
 
         crt.refresh();
     }
@@ -1198,9 +1231,6 @@ impl SetupScreen {
         let total_width = self.content_panel.w;
         let h = self.content_panel.h;
 
-        // C htop uses fixed width of 20 for screens panel, 20 for columns panel, rest for available
-        const SCREENS_PANEL_WIDTH: i32 = 20;
-        const COLUMNS_PANEL_WIDTH: i32 = 20;
         let available_width = (total_width - SCREENS_PANEL_WIDTH - COLUMNS_PANEL_WIDTH).max(20);
 
         // Determine which panel has focus
@@ -1293,8 +1323,14 @@ impl SetupScreen {
 
             // Get display name (with renaming support)
             let display = if is_selected && has_focus && screens_renaming {
-                // Show rename buffer with cursor
-                format!("{screens_rename_buffer}_")
+                // The part of the rename buffer that keeps the cursor in
+                // view (the terminal cursor is placed in draw)
+                let (offset, _) = self.rename_view();
+                screens_rename_buffer
+                    .chars()
+                    .skip(offset)
+                    .take(RENAME_FIELD_WIDTH)
+                    .collect()
             } else {
                 screen.heading.clone()
             };
@@ -2022,6 +2058,12 @@ impl SetupScreen {
 
     /// Handle key events while renaming a screen
     fn handle_screens_renaming_key(&mut self, key: i32, settings: &mut Settings) -> HandlerResult {
+        let result = self.edit_screen_name(key, settings);
+        self.keep_rename_cursor_in_view();
+        result
+    }
+
+    fn edit_screen_name(&mut self, key: i32, settings: &mut Settings) -> HandlerResult {
         match key {
             // Enter - confirm rename
             KEY_ENTER | 10 | 13 => {
@@ -2370,7 +2412,33 @@ impl SetupScreen {
         self.leave_move_modes();
         self.screens_rename_cursor = name.chars().count();
         self.screens_rename_buffer = name;
+        self.screens_rename_scroll = 0;
         self.screens_renaming = true;
+        self.keep_rename_cursor_in_view();
+    }
+
+    /// Scroll the rename field only as far as needed to keep the cursor
+    /// (which may sit after the last character) in view, as a text field
+    /// does, and never further than the name needs
+    fn keep_rename_cursor_in_view(&mut self) {
+        let cursor = self.screens_rename_cursor;
+        let len = self.screens_rename_buffer.chars().count();
+        if cursor < self.screens_rename_scroll {
+            self.screens_rename_scroll = cursor;
+        } else if cursor >= self.screens_rename_scroll + RENAME_FIELD_WIDTH {
+            self.screens_rename_scroll = cursor + 1 - RENAME_FIELD_WIDTH;
+        }
+        // After deleting, show as much of the name as fits
+        self.screens_rename_scroll = self
+            .screens_rename_scroll
+            .min((len + 1).saturating_sub(RENAME_FIELD_WIDTH));
+    }
+
+    /// How the rename field is shown in the Screens list: the first
+    /// character in view, and the cursor's column
+    fn rename_view(&self) -> (usize, usize) {
+        let scroll = self.screens_rename_scroll;
+        (scroll, self.screens_rename_cursor - scroll)
     }
 
     /// The rename cursor (a character position) as a byte offset in the buffer
@@ -3472,10 +3540,6 @@ impl SetupScreen {
             return None;
         }
 
-        // Use same fixed widths as draw_screens_panel
-        const SCREENS_PANEL_WIDTH: i32 = 20;
-        const COLUMNS_PANEL_WIDTH: i32 = 20;
-
         let screens_start_x = self.content_panel.x;
         let columns_start_x = screens_start_x + SCREENS_PANEL_WIDTH;
         let available_start_x = columns_start_x + COLUMNS_PANEL_WIDTH;
@@ -3611,9 +3675,6 @@ impl SetupScreen {
         if y <= panel_y {
             return None;
         }
-
-        // Use same fixed widths as draw_screens_panel
-        const SCREENS_PANEL_WIDTH: i32 = 20;
 
         let screens_start_x = self.content_panel.x;
         let columns_start_x = screens_start_x + SCREENS_PANEL_WIDTH;
@@ -3948,6 +4009,34 @@ mod tests {
         setup.select_category(0, &mut settings);
         assert_eq!(setup.category, SetupCategory::DisplayOptions);
         assert!(setup.display_options[setup.content_index].is_interactive());
+    }
+
+    #[test]
+    fn the_rename_field_scrolls_to_keep_the_cursor_in_view() {
+        let (mut setup, mut settings) = screens(&["a"], 0);
+        setup.screens_renaming = true;
+        setup.screens_rename_buffer = "x".repeat(SCREEN_NAME_LEN);
+        // 19 columns show: the cursor stays in them, after the last char too
+        // Moving right scrolls only once the cursor reaches the edge
+        for (cursor, view) in [(0, (0, 0)), (18, (0, 18)), (19, (1, 18)), (20, (2, 18))] {
+            setup.screens_rename_cursor = cursor;
+            setup.keep_rename_cursor_in_view();
+            assert_eq!(setup.rename_view(), view, "cursor {cursor}");
+        }
+        // Moving back left moves the cursor, not the text, until the start
+        for (cursor, view) in [(19, (2, 17)), (3, (2, 1)), (2, (2, 0)), (1, (1, 0))] {
+            setup.screens_rename_cursor = cursor;
+            setup.keep_rename_cursor_in_view();
+            assert_eq!(setup.rename_view(), view, "cursor {cursor}");
+        }
+        // Deleting back to a short name scrolls back to its start
+        setup.screens_rename_cursor = SCREEN_NAME_LEN;
+        setup.keep_rename_cursor_in_view();
+        for _ in 0..17 {
+            setup.handle_screens_renaming_key(KEY_BACKSPACE, &mut settings);
+        }
+        assert_eq!(setup.screens_rename_buffer, "xxx");
+        assert_eq!(setup.rename_view(), (0, 3));
     }
 
     #[test]
