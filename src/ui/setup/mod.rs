@@ -135,7 +135,7 @@ pub struct SetupScreen {
 }
 
 impl SetupScreen {
-    pub fn new(settings: &Settings) -> Self {
+    pub fn new() -> Self {
         let mut categories_panel = Panel::new(0, 0, 16, 10);
         categories_panel.set_header("Categories");
 
@@ -147,9 +147,7 @@ impl SetupScreen {
         let mut content_panel = Panel::new(16, 0, 60, 10);
         content_panel.set_header("Display options");
 
-        // Build display options list with current screen name (like C htop does at construction time)
-        let current_screen_name = &settings.screens[settings.active_screen].heading;
-        let display_options = Self::build_display_options(current_screen_name);
+        let display_options = Self::build_display_options();
 
         // Create function bars
         let function_bar = FunctionBar::new_with_labels(&[
@@ -386,11 +384,9 @@ impl SetupScreen {
         }
     }
 
-    fn build_display_options(current_screen_name: &str) -> Vec<OptionItem> {
-        // Build the first item with the current screen name, like C htop does at construction time
-        let tab_header = format!("For current screen tab: {current_screen_name}");
+    fn build_display_options() -> Vec<OptionItem> {
         vec![
-            OptionItem::text(&tab_header),
+            OptionItem::CurrentScreenTab,
             OptionItem::check("Tree view", SettingField::TreeView),
             OptionItem::check(
                 "- Tree view is always sorted by PID (htop 2 behavior)",
@@ -706,7 +702,6 @@ impl SetupScreen {
         let content_scroll = self.content_scroll;
         let content_index = self.content_index;
 
-        // Prepare display strings for items (screen name is already baked into display_options[0])
         let mut items_to_draw: Vec<(usize, RichString, bool)> = Vec::new();
         for i in 0..display_height {
             let item_index = content_scroll as usize + i;
@@ -1559,17 +1554,20 @@ impl SetupScreen {
 
     fn draw_function_bar(&self, crt: &mut Crt, settings: &Settings) {
         let y = crt.height() - 1;
+        self.current_function_bar(settings).draw(crt, y, settings);
+    }
 
-        // Choose which function bar to show based on current category and selection
-        let bar = if self.focus == 1 {
+    /// The function bar for the current category and selection, as drawn
+    /// and as clicked
+    fn current_function_bar(&self, settings: &Settings) -> &FunctionBar {
+        if self.focus == 1 {
             match self.category {
                 SetupCategory::DisplayOptions => {
-                    if let Some(item) = self.display_options.get(self.content_index) {
-                        if matches!(item, OptionItem::Number { .. }) {
-                            &self.dec_inc_bar
-                        } else {
-                            &self.function_bar
-                        }
+                    if matches!(
+                        self.display_options.get(self.content_index),
+                        Some(OptionItem::Number { .. })
+                    ) {
+                        &self.dec_inc_bar
                     } else {
                         &self.function_bar
                     }
@@ -1617,9 +1615,7 @@ impl SetupScreen {
             }
         } else {
             &self.function_bar
-        };
-
-        bar.draw(crt, y, settings);
+        }
     }
 
     /// Handle key input
@@ -1671,15 +1667,7 @@ impl SetupScreen {
                 if self.focus == 0 {
                     // Categories panel
                     if self.category_index > 0 {
-                        self.category_index -= 1;
-                        self.category = SetupCategory::all()[self.category_index];
-                        // For HeaderLayout, select current layout; otherwise start at 0
-                        if self.category == SetupCategory::HeaderLayout {
-                            self.content_index = settings.header_layout.to_index();
-                        } else {
-                            self.content_index = 0;
-                        }
-                        self.content_scroll = 0;
+                        self.select_category(self.category_index - 1, settings);
                     }
                 } else {
                     // Content panel
@@ -1692,15 +1680,7 @@ impl SetupScreen {
                 if self.focus == 0 {
                     // Categories panel
                     if self.category_index < SetupCategory::all().len() - 1 {
-                        self.category_index += 1;
-                        self.category = SetupCategory::all()[self.category_index];
-                        // For HeaderLayout, select current layout; otherwise start at 0
-                        if self.category == SetupCategory::HeaderLayout {
-                            self.content_index = settings.header_layout.to_index();
-                        } else {
-                            self.content_index = 0;
-                        }
-                        self.content_scroll = 0;
+                        self.select_category(self.category_index + 1, settings);
                     }
                 } else {
                     // Content panel
@@ -1953,6 +1933,8 @@ impl SetupScreen {
                     self.focus = 0;
                     self.meters_column_focus = 0;
                 }
+                // Move mode belongs to the panel it started in
+                self.leave_move_modes();
                 return HandlerResult::Handled;
             }
 
@@ -1975,21 +1957,17 @@ impl SetupScreen {
             KEY_TAB | KEY_RIGHT => {
                 self.screens_panel_focus = (self.screens_panel_focus + 1) % 3;
                 // Clear moving states when switching panels
-                self.screens_moving = false;
-                self.columns_moving = false;
+                self.leave_move_modes();
                 return HandlerResult::Handled;
             }
             KEY_LEFT => {
                 if self.screens_panel_focus == 0 {
                     // Go back to categories panel
                     self.focus = 0;
-                    self.screens_moving = false;
-                    self.columns_moving = false;
                 } else {
                     self.screens_panel_focus = self.screens_panel_focus.saturating_sub(1);
-                    self.screens_moving = false;
-                    self.columns_moving = false;
                 }
+                self.leave_move_modes();
                 return HandlerResult::Handled;
             }
             KEY_F10 => {
@@ -2062,16 +2040,16 @@ impl SetupScreen {
             KEY_BACKSPACE | KEY_BACKSPACE_ASCII => {
                 if self.screens_rename_cursor > 0 {
                     self.screens_rename_cursor -= 1;
-                    self.screens_rename_buffer
-                        .remove(self.screens_rename_cursor);
+                    let at = self.rename_cursor_byte();
+                    self.screens_rename_buffer.remove(at);
                 }
                 return HandlerResult::Handled;
             }
             // Delete - delete character at cursor
             KEY_DC => {
-                if self.screens_rename_cursor < self.screens_rename_buffer.len() {
-                    self.screens_rename_buffer
-                        .remove(self.screens_rename_cursor);
+                if self.screens_rename_cursor < self.screens_rename_buffer.chars().count() {
+                    let at = self.rename_cursor_byte();
+                    self.screens_rename_buffer.remove(at);
                 }
                 return HandlerResult::Handled;
             }
@@ -2084,7 +2062,7 @@ impl SetupScreen {
             }
             // Right arrow - move cursor right
             KEY_RIGHT => {
-                if self.screens_rename_cursor < self.screens_rename_buffer.len() {
+                if self.screens_rename_cursor < self.screens_rename_buffer.chars().count() {
                     self.screens_rename_cursor += 1;
                 }
                 return HandlerResult::Handled;
@@ -2096,15 +2074,17 @@ impl SetupScreen {
             }
             // End - move to end
             KEY_END => {
-                self.screens_rename_cursor = self.screens_rename_buffer.len();
+                self.screens_rename_cursor = self.screens_rename_buffer.chars().count();
                 return HandlerResult::Handled;
             }
             _ => {
                 // Printable characters
-                if (32..127).contains(&key) && self.screens_rename_buffer.len() < SCREEN_NAME_LEN {
+                if (32..127).contains(&key)
+                    && self.screens_rename_buffer.chars().count() < SCREEN_NAME_LEN
+                {
                     let ch = key as u8 as char;
-                    self.screens_rename_buffer
-                        .insert(self.screens_rename_cursor, ch);
+                    let at = self.rename_cursor_byte();
+                    self.screens_rename_buffer.insert(at, ch);
                     self.screens_rename_cursor += 1;
                     return HandlerResult::Handled;
                 }
@@ -2152,10 +2132,8 @@ impl SetupScreen {
             // F2 / Ctrl+R - Rename
             KEY_F2 | KEY_CTRL_R => {
                 if self.screens_selection < settings.screens.len() {
-                    self.screens_renaming = true;
-                    self.screens_rename_buffer =
-                        settings.screens[self.screens_selection].heading.clone();
-                    self.screens_rename_cursor = self.screens_rename_buffer.len();
+                    let heading = settings.screens[self.screens_selection].heading.clone();
+                    self.start_screens_renaming(heading);
                 }
                 return HandlerResult::Handled;
             }
@@ -2180,11 +2158,11 @@ impl SetupScreen {
                 }
                 return HandlerResult::Handled;
             }
-            // F9 - Remove screen (disabled when only 1 screen)
-            KEY_F9 => {
-                if !single_screen {
-                    self.remove_screen(settings);
-                }
+            // F9 or Del (as the bar shows) removes the screen, unless it is the
+            // only one. Not 127, which is Backspace on most terminals: a
+            // removed screen cannot be restored
+            KEY_F9 | KEY_DC => {
+                self.remove_screen(settings);
                 return HandlerResult::Handled;
             }
             _ => {}
@@ -2319,24 +2297,20 @@ impl SetupScreen {
         };
         // Insert after current selection
         let insert_pos = (self.screens_selection + 1).min(settings.screens.len());
-        settings.screens.insert(insert_pos, new_screen);
+        settings.insert_screen(insert_pos, new_screen);
         self.screens_selection = insert_pos;
         self.columns_selection = 0;
         settings.changed = true;
         self.changed = true;
 
-        // Start renaming immediately
-        self.screens_renaming = true;
-        self.screens_rename_buffer = "New".to_string();
-        self.screens_rename_cursor = 3;
+        // Start renaming immediately (out of move mode)
+        self.start_screens_renaming("New".to_string());
     }
 
     /// Move the selected screen up
     fn move_screen_up(&mut self, settings: &mut Settings) {
         if self.screens_selection > 0 && self.screens_selection < settings.screens.len() {
-            settings
-                .screens
-                .swap(self.screens_selection, self.screens_selection - 1);
+            settings.move_screen(self.screens_selection, self.screens_selection - 1);
             self.screens_selection -= 1;
             settings.changed = true;
             self.changed = true;
@@ -2346,31 +2320,67 @@ impl SetupScreen {
     /// Move the selected screen down
     fn move_screen_down(&mut self, settings: &mut Settings) {
         if self.screens_selection < settings.screens.len().saturating_sub(1) {
-            settings
-                .screens
-                .swap(self.screens_selection, self.screens_selection + 1);
+            settings.move_screen(self.screens_selection, self.screens_selection + 1);
             self.screens_selection += 1;
             settings.changed = true;
             self.changed = true;
         }
     }
 
-    /// Remove the selected screen
+    /// Remove the selected screen (never the only one), leaving move mode
     fn remove_screen(&mut self, settings: &mut Settings) {
-        // Don't remove the last screen
-        if settings.screens.len() <= 1 {
+        if !settings.remove_screen(self.screens_selection) {
             return;
         }
-        if self.screens_selection < settings.screens.len() {
-            settings.screens.remove(self.screens_selection);
-            if self.screens_selection >= settings.screens.len() {
-                self.screens_selection = settings.screens.len().saturating_sub(1);
-            }
-            // Reset columns selection
-            self.columns_selection = 0;
-            settings.changed = true;
-            self.changed = true;
+        self.screens_moving = false;
+        if self.screens_selection >= settings.screens.len() {
+            self.screens_selection = settings.screens.len().saturating_sub(1);
         }
+        self.columns_selection = 0;
+        settings.changed = true;
+        self.changed = true;
+    }
+
+    /// Switch to the category at `index`, ending renaming and every move
+    /// mode, with the content selection at its first item
+    fn select_category(&mut self, index: usize, settings: &mut Settings) {
+        self.finish_screens_renaming(settings);
+        self.leave_move_modes();
+        self.category_index = index;
+        self.category = SetupCategory::all()[index];
+        // For HeaderLayout, select current layout; otherwise the first
+        // interactive item
+        if self.category == SetupCategory::HeaderLayout {
+            self.content_index = settings.header_layout.to_index();
+        } else {
+            self.content_index = 0;
+        }
+        self.content_scroll = 0;
+        self.skip_to_interactive(settings, true);
+    }
+
+    /// End every move mode (screens, columns, meters)
+    fn leave_move_modes(&mut self) {
+        self.screens_moving = false;
+        self.columns_moving = false;
+        self.meters_moving = false;
+    }
+
+    /// Start renaming the selected screen, out of move mode, with the
+    /// cursor after the last character
+    fn start_screens_renaming(&mut self, name: String) {
+        self.leave_move_modes();
+        self.screens_rename_cursor = name.chars().count();
+        self.screens_rename_buffer = name;
+        self.screens_renaming = true;
+    }
+
+    /// The rename cursor (a character position) as a byte offset in the buffer
+    fn rename_cursor_byte(&self) -> usize {
+        self.screens_rename_buffer
+            .char_indices()
+            .nth(self.screens_rename_cursor)
+            .map_or(self.screens_rename_buffer.len(), |(i, _)| i)
     }
 
     /// Move the selected column up
@@ -2830,6 +2840,7 @@ impl SetupScreen {
 
     fn move_content_up(&mut self, _settings: &Settings) {
         if self.content_index > 0 {
+            let start = self.content_index;
             self.content_index -= 1;
 
             // Skip non-interactive items in display options
@@ -2842,14 +2853,27 @@ impl SetupScreen {
                     }
                     self.content_index -= 1;
                 }
-                // Check if current is interactive, if not go back up
+                // Nothing interactive above (only headings): stay where we were
                 if let Some(item) = self.display_options.get(self.content_index)
                     && !item.is_interactive()
-                    && self.content_index > 0
                 {
-                    // Can't find interactive item going up, stay where we were
-                    self.content_index += 1;
-                    self.skip_to_interactive(_settings, true);
+                    self.content_index = start;
+                }
+                // Show the headings directly above the selection, when they
+                // fit with it
+                let mut heading = self.content_index;
+                while heading > 0
+                    && self
+                        .display_options
+                        .get(heading - 1)
+                        .is_some_and(|item| !item.is_interactive())
+                {
+                    heading -= 1;
+                }
+                if ((self.content_index - heading) as i32) < self.content_panel.h - 1
+                    && (heading as i32) < self.content_scroll
+                {
+                    self.content_scroll = heading as i32;
                 }
             }
 
@@ -2941,7 +2965,7 @@ impl SetupScreen {
                             settings.changed = true;
                             self.changed = true;
                         }
-                        OptionItem::Text(_) => {}
+                        OptionItem::Text(_) | OptionItem::CurrentScreenTab => {}
                     }
                 }
             }
@@ -2991,6 +3015,11 @@ impl SetupScreen {
                         }
                         // Truncate to new column count
                         settings.header_columns.truncate(new_num_cols);
+                    }
+                    // The Meters panels change with the column count: start
+                    // again at the first column
+                    if new_num_cols != old_num_cols {
+                        self.meters_column_focus = 0;
                     }
 
                     // Update header with new layout and meters
@@ -3055,61 +3084,21 @@ impl SetupScreen {
     ) -> Option<HandlerResult> {
         let event = crt.get_mouse_event()?;
 
-        // Handle scroll wheel
-        if event.is_wheel_up() {
-            if self.focus == 0 {
-                // Categories panel - scroll up
-                if self.category_index > 0 {
-                    self.category_index -= 1;
-                    self.category = SetupCategory::all()[self.category_index];
-                    if self.category == SetupCategory::HeaderLayout {
-                        self.content_index = settings.header_layout.to_index();
-                    } else {
-                        self.content_index = 0;
-                    }
-                    self.content_scroll = 0;
-                }
-            } else if self.category == SetupCategory::Meters && self.meters_moving {
-                // Meters category in move mode - move meter up
-                let num_columns = settings.header_layout.num_columns();
-                if self.meters_column_focus < num_columns {
-                    self.move_meter_up(settings, header);
-                }
-            } else if self.category == SetupCategory::Screens && !self.screens_renaming {
-                // Screens category - scroll up in focused panel (disabled during renaming)
-                self.scroll_screens_up(settings);
-            } else if !self.screens_renaming {
-                // Content panel - scroll up
-                self.move_content_up(settings);
-            }
+        // The wheel is the arrow keys, in whichever panel has focus
+        if event.is_wheel_up() || event.is_wheel_down() {
+            let key = if event.is_wheel_up() {
+                KEY_UP
+            } else {
+                KEY_DOWN
+            };
+            self.handle_key(key, settings, crt, header);
             return Some(HandlerResult::Handled);
-        } else if event.is_wheel_down() {
-            if self.focus == 0 {
-                // Categories panel - scroll down
-                if self.category_index < SetupCategory::all().len() - 1 {
-                    self.category_index += 1;
-                    self.category = SetupCategory::all()[self.category_index];
-                    if self.category == SetupCategory::HeaderLayout {
-                        self.content_index = settings.header_layout.to_index();
-                    } else {
-                        self.content_index = 0;
-                    }
-                    self.content_scroll = 0;
-                }
-            } else if self.category == SetupCategory::Meters && self.meters_moving {
-                // Meters category in move mode - move meter down
-                let num_columns = settings.header_layout.num_columns();
-                if self.meters_column_focus < num_columns {
-                    self.move_meter_down(settings, header);
-                }
-            } else if self.category == SetupCategory::Screens && !self.screens_renaming {
-                // Screens category - scroll down in focused panel (disabled during renaming)
-                self.scroll_screens_down(settings);
-            } else if !self.screens_renaming {
-                // Content panel - scroll down
-                self.move_content_down(settings, crt);
-            }
-            return Some(HandlerResult::Handled);
+        }
+
+        // A click on the function bar presses the key shown there
+        if event.is_left_click() && event.y == crt.height() - 1 {
+            let key = self.current_function_bar(settings).get_click_key(event.x)?;
+            return Some(self.handle_key(key, settings, crt, header));
         }
 
         // Handle left click
@@ -3127,20 +3116,9 @@ impl SetupScreen {
                 // Calculate which category was clicked (y - panel_y - 1 for header)
                 let item_y = (y - cat_panel.y - 1) as usize;
                 if item_y < SetupCategory::all().len() {
-                    // Exit renaming mode if clicking on categories panel
-                    self.finish_screens_renaming(settings);
+                    // Leaving the panels ends renaming and every move mode
                     self.focus = 0;
-                    self.category_index = item_y;
-                    self.category = SetupCategory::all()[item_y];
-                    // Reset content selection for new category
-                    if self.category == SetupCategory::HeaderLayout {
-                        self.content_index = settings.header_layout.to_index();
-                    } else {
-                        self.content_index = 0;
-                    }
-                    self.content_scroll = 0;
-                    // Skip to first interactive item
-                    self.skip_to_interactive(settings, true);
+                    self.select_category(item_y, settings);
                     return Some(HandlerResult::Handled);
                 }
             }
@@ -3519,8 +3497,10 @@ impl SetupScreen {
                 if self.screens_moving {
                     // Right-click anywhere in panel exits move mode, keep current selection
                     self.screens_moving = false;
-                } else {
-                    // Right-click anywhere enters move mode for currently selected item
+                } else if settings.screens.len() > 1 {
+                    // Right-click anywhere enters move mode for currently
+                    // selected item (with something to move it past)
+                    self.finish_screens_renaming(settings);
                     self.screens_moving = true;
                 }
                 return Some(HandlerResult::Handled);
@@ -3531,32 +3511,21 @@ impl SetupScreen {
             if self.screens_moving {
                 // In move mode: insert above clicked item, or append to bottom if clicking empty space
                 let source_idx = self.screens_selection;
-
-                if source_idx < num_screens {
-                    let screen = settings.screens.remove(source_idx);
-
-                    let insert_idx = if item_y < num_screens {
-                        // Clicked on an item: insert above it
-                        if source_idx < item_y {
-                            // Moving down: adjust for removed item
-                            item_y - 1
-                        } else {
-                            item_y
-                        }
-                    } else {
-                        // Clicked on empty space: append to bottom
-                        settings.screens.len()
-                    };
-
-                    let insert_pos = insert_idx.min(settings.screens.len());
-                    settings.screens.insert(insert_pos, screen);
+                if let Some(insert_pos) = drop_position(source_idx, item_y, num_screens) {
+                    settings.move_screen(source_idx, insert_pos);
                     self.screens_selection = insert_pos;
                     self.changed = true;
                     settings.changed = true;
                 }
                 return Some(HandlerResult::Handled);
             } else if item_y < num_screens {
-                // Normal left click - just select
+                // Normal left click - just select. Selecting another screen
+                // finishes a rename first, so the name goes to the screen it
+                // was typed for
+                if item_y != self.screens_selection {
+                    self.finish_screens_renaming(settings);
+                    self.columns_selection = 0;
+                }
                 self.screens_selection = item_y;
                 return Some(HandlerResult::Handled);
             }
@@ -3576,8 +3545,9 @@ impl SetupScreen {
                 if self.columns_moving {
                     // Right-click anywhere in panel exits move mode, keep current selection
                     self.columns_moving = false;
-                } else {
-                    // Right-click anywhere enters move mode for currently selected item
+                } else if self.get_current_screen_fields_len(settings) > 1 {
+                    // Right-click anywhere enters move mode for currently
+                    // selected item (with something to move it past)
                     self.columns_moving = true;
                 }
                 return Some(HandlerResult::Handled);
@@ -3587,25 +3557,11 @@ impl SetupScreen {
                 if self.columns_moving {
                     // Left click in move mode - insert above clicked item or append to bottom
                     let from = self.columns_selection;
-                    let insert_pos = if item_y < num_columns {
-                        // Clicked on an item - insert above it
-                        item_y
-                    } else {
-                        // Clicked on empty space - append to bottom
-                        num_columns.saturating_sub(1)
-                    };
-
-                    if from != insert_pos {
+                    if let Some(to) = drop_position(from, item_y, num_columns) {
                         let screen = &mut settings.screens[self.screens_selection];
                         let column = screen.fields.remove(from);
-                        // Adjust insert position if we removed from before it
-                        let adjusted_pos = if from < insert_pos {
-                            insert_pos - 1
-                        } else {
-                            insert_pos
-                        };
-                        screen.fields.insert(adjusted_pos, column);
-                        self.columns_selection = adjusted_pos;
+                        screen.fields.insert(to, column);
+                        self.columns_selection = to;
                         self.changed = true;
                         settings.changed = true;
                     }
@@ -3622,8 +3578,7 @@ impl SetupScreen {
             // Exit renaming mode if clicking on different panel
             self.finish_screens_renaming(settings);
             // Exit any move mode if clicking on available columns panel
-            self.screens_moving = false;
-            self.columns_moving = false;
+            self.leave_move_modes();
             self.focus = 1;
             self.screens_panel_focus = 2;
 
@@ -3671,125 +3626,25 @@ impl SetupScreen {
         if x >= screens_start_x && x < columns_start_x {
             self.focus = 1;
             self.screens_panel_focus = 0;
+            // Focus leaves the columns, so does their move mode
+            self.columns_moving = false;
 
             if self.screens_renaming {
                 // Already renaming - finish it
                 self.finish_screens_renaming(settings);
             } else if item_y < settings.screens.len() {
                 // Select the item and enter renaming mode
+                if item_y != self.screens_selection {
+                    self.columns_selection = 0;
+                }
                 self.screens_selection = item_y;
-                // Start renaming
-                self.screens_rename_buffer =
-                    settings.screens[self.screens_selection].heading.clone();
-                self.screens_rename_cursor = self.screens_rename_buffer.len();
-                self.screens_renaming = true;
+                let heading = settings.screens[item_y].heading.clone();
+                self.start_screens_renaming(heading);
             }
             return Some(HandlerResult::Handled);
         }
 
         None
-    }
-
-    /// Scroll up in the currently focused Screens panel
-    /// In move mode, moves the selected element up instead of just navigating
-    fn scroll_screens_up(&mut self, settings: &mut Settings) {
-        match self.screens_panel_focus {
-            0 => {
-                // Screens list panel
-                if self.screens_selection > 0 {
-                    if self.screens_moving {
-                        // Move mode: swap screen with the one above
-                        settings
-                            .screens
-                            .swap(self.screens_selection, self.screens_selection - 1);
-                        self.changed = true;
-                        settings.changed = true;
-                    }
-                    self.screens_selection -= 1;
-                }
-            }
-            1 => {
-                // Active columns panel
-                if self.columns_selection > 0 {
-                    if self.columns_moving {
-                        // Move mode: swap column with the one above
-                        let screen = &mut settings.screens[self.screens_selection];
-                        screen
-                            .fields
-                            .swap(self.columns_selection, self.columns_selection - 1);
-                        self.changed = true;
-                        settings.changed = true;
-                    }
-                    self.columns_selection -= 1;
-                }
-            }
-            2
-                // Available columns panel (no move mode)
-                if self.available_columns_selection > 0 => {
-                    self.available_columns_selection -= 1;
-                    // Adjust scroll
-                    if (self.available_columns_selection as i32) < self.available_columns_scroll {
-                        self.available_columns_scroll = self.available_columns_selection as i32;
-                    }
-                }
-            _ => {}
-        }
-    }
-
-    /// Scroll down in the currently focused Screens panel
-    /// In move mode, moves the selected element down instead of just navigating
-    fn scroll_screens_down(&mut self, settings: &mut Settings) {
-        match self.screens_panel_focus {
-            0 => {
-                // Screens list panel
-                if self.screens_selection < settings.screens.len().saturating_sub(1) {
-                    if self.screens_moving {
-                        // Move mode: swap screen with the one below
-                        settings
-                            .screens
-                            .swap(self.screens_selection, self.screens_selection + 1);
-                        self.changed = true;
-                        settings.changed = true;
-                    }
-                    self.screens_selection += 1;
-                }
-            }
-            1 => {
-                // Active columns panel
-                let max_index = settings.screens[self.screens_selection]
-                    .fields
-                    .len()
-                    .saturating_sub(1);
-                if self.columns_selection < max_index {
-                    if self.columns_moving {
-                        // Move mode: swap column with the one below
-                        let screen = &mut settings.screens[self.screens_selection];
-                        screen
-                            .fields
-                            .swap(self.columns_selection, self.columns_selection + 1);
-                        self.changed = true;
-                        settings.changed = true;
-                    }
-                    self.columns_selection += 1;
-                }
-            }
-            2 => {
-                // Available columns panel (no move mode)
-                let available = ProcessField::all();
-                if self.available_columns_selection < available.len().saturating_sub(1) {
-                    self.available_columns_selection += 1;
-                    // Adjust scroll
-                    let display_height = self.content_panel.h - 1;
-                    if (self.available_columns_selection as i32)
-                        >= self.available_columns_scroll + display_height
-                    {
-                        self.available_columns_scroll =
-                            self.available_columns_selection as i32 - display_height + 1;
-                    }
-                }
-            }
-            _ => {}
-        }
     }
 
     /// Run the setup screen
@@ -3880,9 +3735,10 @@ impl SetupScreen {
 
             // Handle mouse events
             if key == KEY_MOUSE {
+                // Redraw after any click, so the function bar shown is the
+                // one the next click is mapped through
+                needs_redraw = true;
                 if let Some(result) = self.handle_mouse(crt, settings, header) {
-                    needs_redraw = true;
-
                     // If settings were changed, update header
                     if result == HandlerResult::Handled && self.changed {
                         header.set_header_margin(settings.header_margin);
@@ -3932,5 +3788,192 @@ impl SetupScreen {
         if self.changed {
             let _ = settings.write();
         }
+    }
+}
+
+/// Where an item at `from` ends up when dropped by a click on row `row` of
+/// a list of `len`: above the clicked item, or last when the click is below
+/// the list. None when it would not move.
+fn drop_position(from: usize, row: usize, len: usize) -> Option<usize> {
+    if from >= len {
+        return None;
+    }
+    let to = if row >= len {
+        len - 1
+    } else if from < row {
+        // The item's removal shifts the rows below it up
+        row - 1
+    } else {
+        row
+    };
+    (to != from).then_some(to)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn dropping_an_item_lands_above_the_clicked_row() {
+        // [a, b, c, d, e], moving b (1)
+        assert_eq!(drop_position(1, 3, 5), Some(2)); // above d
+        assert_eq!(drop_position(1, 0, 5), Some(0)); // above a
+        assert_eq!(drop_position(1, 9, 5), Some(4)); // below the list: last
+        assert_eq!(drop_position(1, 1, 5), None); // its own row
+        assert_eq!(drop_position(1, 2, 5), None); // just below: same place
+        assert_eq!(drop_position(4, 9, 5), None); // already last
+        assert_eq!(drop_position(7, 0, 5), None); // not in the list
+    }
+
+    /// Settings with screens named a, b, c... and Setup on the screens list
+    fn screens(names: &[&str], active: usize) -> (SetupScreen, Settings) {
+        let mut settings = Settings::new();
+        settings.screens = names
+            .iter()
+            .map(|name| ScreenSettings {
+                heading: (*name).into(),
+                ..ScreenSettings::default()
+            })
+            .collect();
+        settings.active_screen = active;
+        let setup = SetupScreen::new();
+        (setup, settings)
+    }
+
+    fn names(settings: &Settings) -> Vec<&str> {
+        settings
+            .screens
+            .iter()
+            .map(|s| s.heading.as_str())
+            .collect()
+    }
+
+    #[test]
+    fn del_removes_the_selected_screen_but_never_the_last() {
+        let (mut setup, mut settings) = screens(&["a", "b"], 0);
+        setup.handle_screens_list_key(KEY_DC, &mut settings);
+        assert_eq!(names(&settings), ["b"]);
+        setup.handle_screens_list_key(KEY_DC, &mut settings);
+        assert_eq!(names(&settings), ["b"]);
+    }
+
+    #[test]
+    fn deleting_a_screen_being_moved_leaves_moving_mode() {
+        let (mut setup, mut settings) = screens(&["a", "b", "c"], 0);
+        setup.screens_moving = true;
+        setup.handle_screens_list_key(KEY_DC, &mut settings);
+        assert!(!setup.screens_moving);
+        assert_eq!(names(&settings), ["b", "c"]);
+    }
+
+    #[test]
+    fn removing_the_active_screen_shows_the_next_one() {
+        let (mut setup, mut settings) = screens(&["a", "b", "c"], 1);
+        setup.screens_selection = 1;
+        setup.handle_screens_list_key(KEY_DC, &mut settings);
+        assert_eq!(settings.screens[settings.active_screen].heading, "c");
+    }
+
+    #[test]
+    fn renaming_edits_non_ascii_names_by_character() {
+        let (mut setup, mut settings) = screens(&["Caf\u{e9}", "b"], 0);
+        setup.handle_screens_list_key(KEY_F2, &mut settings);
+        setup.handle_screens_renaming_key(KEY_BACKSPACE, &mut settings);
+        setup.handle_screens_renaming_key(KEY_LEFT, &mut settings);
+        setup.handle_screens_renaming_key(i32::from(b'x'), &mut settings);
+        assert_eq!(setup.screens_rename_buffer, "Caxf");
+    }
+
+    #[test]
+    fn starting_a_rename_leaves_move_mode() {
+        let (mut setup, mut settings) = screens(&["a", "b"], 0);
+        setup.screens_moving = true;
+        setup.columns_moving = true;
+        setup.handle_screens_list_key(KEY_F2, &mut settings);
+        assert!(setup.screens_renaming && !setup.screens_moving && !setup.columns_moving);
+    }
+
+    #[test]
+    fn moving_up_never_selects_a_heading() {
+        let (mut setup, mut settings) = screens(&["a"], 0);
+        setup.select_category(0, &mut settings);
+        let first = setup.content_index;
+        // Arriving at the first option shows the heading above it
+        setup.content_index = first + 1;
+        setup.content_scroll = first as i32 + 1;
+        setup.move_content_up(&settings);
+        assert_eq!((setup.content_index, setup.content_scroll), (first, 0));
+        // And going further up stays there
+        setup.content_scroll = first as i32;
+        setup.move_content_up(&settings);
+        assert_eq!(setup.content_index, first);
+        assert!(setup.display_options[first].is_interactive());
+        // The heading above it is scrolled back into view
+        assert_eq!(setup.content_scroll, 0);
+        // Unless that would hide the selection
+        setup.content_panel.h = 2;
+        setup.content_scroll = first as i32;
+        setup.move_content_up(&settings);
+        assert_eq!(
+            (setup.content_index, setup.content_scroll),
+            (first, first as i32)
+        );
+    }
+
+    #[test]
+    fn moving_up_into_a_section_shows_its_heading() {
+        let (mut setup, mut settings) = screens(&["a"], 0);
+        setup.select_category(0, &mut settings);
+        let options = &setup.display_options;
+        // The first option after a later heading
+        let heading = (1..options.len())
+            .find(|&i| !options[i].is_interactive())
+            .unwrap();
+        let first = heading + 1;
+        assert!(options[first].is_interactive());
+        setup.content_index = first + 1;
+        setup.content_scroll = (first + 1) as i32;
+        setup.move_content_up(&settings);
+        assert_eq!(
+            (setup.content_index, setup.content_scroll),
+            (first, heading as i32)
+        );
+    }
+
+    #[test]
+    fn changing_category_selects_an_interactive_item() {
+        let (mut setup, mut settings) = screens(&["a"], 0);
+        setup.select_category(1, &mut settings);
+        setup.select_category(0, &mut settings);
+        assert_eq!(setup.category, SetupCategory::DisplayOptions);
+        assert!(setup.display_options[setup.content_index].is_interactive());
+    }
+
+    #[test]
+    fn changing_screen_resets_the_column_selection() {
+        let (mut setup, mut settings) = screens(&["a", "b"], 0);
+        setup.columns_selection = 5;
+        setup.handle_screens_key(KEY_DOWN, &mut settings);
+        assert_eq!((setup.screens_selection, setup.columns_selection), (1, 0));
+    }
+
+    #[test]
+    fn backspace_does_not_remove_a_screen() {
+        let (mut setup, mut settings) = screens(&["a", "b"], 0);
+        setup.handle_screens_list_key(KEY_DEL_MAC, &mut settings);
+        assert_eq!(names(&settings), ["a", "b"]);
+    }
+
+    #[test]
+    fn the_active_screen_stays_valid_and_the_same() {
+        // Active screen after the removed one: still the same screen
+        let (mut setup, mut settings) = screens(&["a", "b", "c"], 2);
+        setup.handle_screens_list_key(KEY_DC, &mut settings);
+        assert_eq!(settings.screens[settings.active_screen].heading, "c");
+        // Active last screen removed: the new last one, not past the end
+        let (mut setup, mut settings) = screens(&["a", "b", "c"], 2);
+        setup.screens_selection = 2;
+        setup.handle_screens_list_key(KEY_DC, &mut settings);
+        assert_eq!(settings.active_screen, 1);
     }
 }
