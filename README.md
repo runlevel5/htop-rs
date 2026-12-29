@@ -70,28 +70,16 @@ Or after building:
 
 ## Current Status
 
-**Work in progress.** Many features work, but not everything is implemented yet.
+**Work in progress.** Many of htop's features work: the process list with
+sorting, filtering and tree view, the meters and their display modes, the
+Setup screen (F2) with meter configuration, colour schemes, keyboard
+navigation and process actions. Some meters and columns are not implemented
+yet, among them GPU, delay accounting and several Linux-only meters.
 
-Working:
-- Process list with sorting and filtering
-- Tree view
-- Meters: CPU, Memory, Swap, Load average, Tasks, Uptime, Battery, Disk I/O, Network I/O, Clock and more
-- Multiple meter display modes (Bar, Text, Graph, LED, and a stacked graph mode new to htop-rs)
-- Setup screen (F2) with meter configuration
-- Color themes
-- Keyboard navigation
-- Process actions (kill, nice, etc.)
-
-Not yet implemented:
-- Some meters are stubs that display "Not implemented": GPU, and on Linux the PSI, Zram, ZFS ARC, HugePages, SELinux, Systemd and DiskIOTime meters
-- Delay accounting columns (`PercentCpuDelay`, `PercentIODelay`, `PercentSwapDelay`)
-- GPU columns (`GpuTime`, `GpuPercent`)
-
-See [TODO.md](TODO.md) for the full list.
-
-## Known Issues
-
-- **Kitty Keyboard Protocol**: htop-rs has known compatibility issues with terminal emulators that use the [Kitty keyboard protocol](https://sw.kovidgoyal.net/kitty/keyboard-protocol/). If you experience keyboard input problems, it is advised to disable the Kitty keyboard protocol in your terminal settings.
+[TODO.md](TODO.md) holds the current status: what is not implemented yet and
+the known issues, including keyboard trouble in terminals that use the Kitty
+keyboard protocol. [IMPROVEMENTS.md](IMPROVEMENTS.md) describes what htop-rs
+adds over htop, such as its stacked graph meter mode.
 
 ## Platform Support
 
@@ -127,7 +115,7 @@ Feel free to open issues or submit pull requests.
 
 ## Vision
 
-See [TODO.md](TODO.md) for unimplemented features, planned enhancements and architectural ideas.
+Planned enhancements, such as FreeBSD support, are listed in [TODO.md](TODO.md).
 
 ## License
 
