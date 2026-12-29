@@ -95,8 +95,11 @@ pub struct ScreenManager {
 
     /// Sort timeout counter (like C htop)
     /// When user presses keys, reset to SORT_TIMEOUT_RESET
-    /// Decrements on idle, sorting only happens when this reaches 0
+    /// Decrements at each timed refresh; sorting only happens at 0
     sort_timeout: u8,
+    /// A key was handled since the last timed refresh (that interval was
+    /// not idle, so it does not count down the sort)
+    key_since_refresh: bool,
 }
 
 /// Number of idle cycles before sorting is allowed after user interaction
@@ -122,6 +125,7 @@ impl ScreenManager {
             function_bar_hidden: false,
             header_needs_redraw: true,
             sort_timeout: 0,
+            key_since_refresh: false,
         }
     }
 
@@ -639,14 +643,29 @@ impl ScreenManager {
     }
 
     /// Block in the next input read until the next update is due, so the loop
-    /// only wakes for input or for a refresh. The wait is rounded up to the
-    /// next tenth of a second so the read never returns just before an update
-    /// and costs a whole extra cycle. Debug builds wake every 0.1 s so the
-    /// countdown in the function bar keeps ticking.
+    /// only wakes for input or for a refresh, or sooner while a table scan or
+    /// a meter's background data is awaited. Debug builds wake every 0.1 s so
+    /// the countdown in the function bar keeps ticking.
     fn apply_input_delay(&self, crt: &mut Crt) {
-        // While a scan is running, wake often enough to apply its result promptly
+        // While a scan is running, wake often enough to apply its result
+        // promptly
         if self.table_scanner.in_flight() {
             crt.set_input_timeout_ms(SCAN_POLL_MS);
+            return;
+        }
+        // A meter's background data (a slow one, such as systemctl, arrives
+        // after the refresh that started it) is looked for as the scanner
+        // says, but not past the next refresh
+        if let Some(poll) = self.header.background_poll() {
+            let delay_ms = u64::from(self.settings.delay) * 100;
+            let elapsed_ms = self.last_update.elapsed().as_millis() as u64;
+            let until_refresh = delay_ms.saturating_sub(elapsed_ms).max(1);
+            let mut timeout = (poll.as_millis() as u64).min(until_refresh);
+            // Debug builds keep waking every 0.1 s for the countdown
+            if cfg!(debug_assertions) {
+                timeout = timeout.min(100);
+            }
+            crt.set_input_timeout_ms(timeout);
             return;
         }
         #[cfg(debug_assertions)]
@@ -793,6 +812,7 @@ impl ScreenManager {
             }
         }
         self.header.update(machine);
+        self.header.start_background();
         self.last_update = Instant::now();
 
         // Now calculate layout with correct meter heights
@@ -835,6 +855,14 @@ impl ScreenManager {
                 >= Duration::from_millis(self.settings.delay as u64 * 100);
 
             if timed_out || self.rescan_requested {
+                // Each idle refresh interval counts down the deferred sort
+                // (C htop counts its input timeouts, one per idle interval)
+                if timed_out {
+                    if !self.key_since_refresh {
+                        self.sort_timeout = self.sort_timeout.saturating_sub(1);
+                    }
+                    self.key_since_refresh = false;
+                }
                 self.rescan_requested = false;
                 let debug_timing = std::env::var_os("HTOP_DEBUG_TIMING").is_some();
                 let tick_start = Instant::now();
@@ -881,6 +909,7 @@ impl ScreenManager {
                 // Update header meters with new data - the header always needs a
                 // redraw to show updated meters, even while paused
                 self.header.update(machine);
+                self.header.start_background();
                 self.header_needs_redraw = true;
                 phase("header", &mut phase_times);
 
@@ -909,6 +938,12 @@ impl ScreenManager {
                 }
 
                 // Data updated - need to redraw
+                redraw = true;
+            }
+
+            // Show meter data that arrived since the refresh that asked for it
+            if self.header.take_background_results() {
+                self.header_needs_redraw = true;
                 redraw = true;
             }
 
@@ -1038,6 +1073,7 @@ impl ScreenManager {
             if let Some(key) = key {
                 // User pressed a key - reset sort timeout to defer sorting
                 self.sort_timeout = SORT_TIMEOUT_RESET;
+                self.key_since_refresh = true;
 
                 let result = self.handle_key(key, crt, machine);
 
@@ -1061,12 +1097,6 @@ impl ScreenManager {
                     self.handle_resize(crt);
                 }
             } else {
-                // No key pressed: one idle refresh interval has passed, so the
-                // deferred sort gets closer. The short wakes used to pick up a
-                // running scan's result do not count.
-                if self.sort_timeout > 0 && !self.table_scanner.in_flight() {
-                    self.sort_timeout -= 1;
-                }
                 // In debug builds, always redraw to update the countdown timer
                 // In release builds, skip redraw when there's no input
                 #[cfg(debug_assertions)]

@@ -270,6 +270,7 @@ fn main() -> Result<()> {
     }
     if args.readonly {
         settings.readonly = true;
+        crate::core::set_readonly_mode();
     }
 
     settings.allow_unicode = !args.no_unicode;

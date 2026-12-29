@@ -3754,9 +3754,16 @@ impl SetupScreen {
                 // Always update header meters to avoid gaps in graph meters
                 // This matches C htop's checkRecalculation() which always calls Header_updateData()
                 header.update(machine);
+                header.start_background();
 
                 last_update = std::time::Instant::now();
                 refreshed = Some(last_update);
+                needs_redraw = true;
+            }
+
+            // Meter data that arrived from the background since the last
+            // refresh
+            if header.take_background_results() {
                 needs_redraw = true;
             }
 
@@ -3768,7 +3775,10 @@ impl SetupScreen {
 
             // Wait for input until the next scan is due (the main screen's
             // timeout may be far shorter or longer)
-            let remaining = delay.saturating_sub(last_update.elapsed());
+            let mut remaining = delay.saturating_sub(last_update.elapsed());
+            if let Some(poll) = header.background_poll() {
+                remaining = remaining.min(poll);
+            }
             // (rounded up, so it does not wake just before the scan is due)
             crt.set_input_timeout_ms((remaining.as_micros().div_ceil(1000) as u64).max(1));
             let key = crt.getch();
@@ -3804,6 +3814,7 @@ impl SetupScreen {
                     if result == HandlerResult::Handled && self.changed {
                         header.set_header_margin(settings.header_margin);
                         header.update(machine);
+                        header.start_new_background();
                         let new_height = header.calculate_height();
                         header_height = new_height;
                         self.layout(crt, header_height, settings.screen_tabs);
@@ -3831,6 +3842,7 @@ impl SetupScreen {
                 // This must happen BEFORE calculate_height() because CPU meters need to know
                 // the actual CPU count to report their correct height
                 header.update(machine);
+                header.start_new_background();
 
                 // Recalculate header height (may change if layout or headerMargin changed)
                 let new_height = header.calculate_height();
