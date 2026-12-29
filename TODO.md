@@ -161,6 +161,11 @@ from C htop's `Process_makeCommandStr` in ways that change ordinary output:
   which the plain command uses; ours does not, so a rewritten argv such as
   `gdm-session-worker [pam/gdm-autologin]` highlights the whole argument.
 
+Tree view treats every process with ppid 0 as a root, even where PID 0
+exists. C htop draws macOS's launchd (ppid 0) under kernel_task (PID 0).
+Here both are kernel threads, hidden by default, and following C htop would
+draw the whole tree a level deep under two hidden rows.
+
 ## Known Issues
 
 - **Kitty keyboard protocol**: htop-rs has known compatibility issues with
@@ -178,11 +183,13 @@ Found by reviews in December 2026:
 - Setup > Screens: the screens and Active Columns lists never scroll, so
   items past the panel's height can be neither seen nor clicked (nor a
   column dropped last by clicking below a full list).
-- Tree view sorts every process by parent and sort key in `build_tree`, then
-  sorts each sibling group again in `build_tree_branch`. Only the order of
-  the roots and of PID 1's children uses the first sort, so most of that
-  O(n log n) work, string comparisons when sorting by command, is thrown
-  away on every refresh. Sort only the roots there.
+- Tree view leaves out processes whose parent links form a cycle, with
+  everything under them. A cycle can come from PID reuse between reading
+  two processes (a stale ppid naming a new child). C htop adds such
+  processes as roots.
+- Leaving tree view with F5 sorts the list by the key and direction last
+  chosen in tree view (F6 there also sets the machine's sort), not the
+  screen's own list sort.
 
 ## Verifying Changes
 

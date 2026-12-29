@@ -2799,160 +2799,86 @@ impl ProcessList {
     /// sort_key: field to sort sibling processes by
     /// ascending: if true, sort ascending; if false, sort descending
     pub fn build_tree(&mut self, sort_key: ProcessField, ascending: bool) {
-        // First, mark root processes and set all as visible
-        let pids: std::collections::HashSet<i32> = self.processes.iter().map(|p| p.pid).collect();
-
-        for process in &mut self.processes {
-            // A process is a root if:
-            // 1. ppid == 0 (truly root), OR
-            // 2. ppid == pid (self-parented), OR
-            // 3. ppid doesn't exist AND ppid != 1 (orphan, but not if parent is init/launchd)
-            // Note: On macOS, we may not have permission to see PID 1 (launchd),
-            // but we know it exists, so treat ppid=1 processes as children of an implicit root
-            let is_orphan = !pids.contains(&process.ppid) && process.ppid != 1;
-            process.is_root = process.ppid == 0 || process.ppid == process.pid || is_orphan;
+        // In one pass: mark the roots, reset the layout, and list every
+        // other process under its parent. A process is a root if its ppid is
+        // 0, it is its own parent, or its parent is missing. Unlike C htop,
+        // ppid 0 makes a root even where PID 0 exists (macOS's kernel_task):
+        // launchd (ppid 0) stays at the top, as there both are kernel
+        // threads, hidden by default, and its subtree would otherwise be
+        // drawn a level deep under two hidden rows. A missing PID 1 is not a
+        // missing parent: on macOS launchd may be hidden, so its children
+        // are drawn as its branch, below.
+        let mut roots: Vec<usize> = Vec::new();
+        let mut children: std::collections::HashMap<i32, Vec<usize>> =
+            std::collections::HashMap::new();
+        let by_pid = &self.by_pid;
+        for (idx, process) in self.processes.iter_mut().enumerate() {
+            let parent_missing = !by_pid.contains_key(&process.ppid) && process.ppid != 1;
+            process.is_root = process.ppid == 0 || process.ppid == process.pid || parent_missing;
             process.indent = 0;
             process.tree_depth = 0;
-            process.is_visible = true; // Reset visibility
+            process.is_visible = true;
+            if process.is_root {
+                roots.push(idx);
+            } else {
+                children.entry(process.ppid).or_default().push(idx);
+            }
         }
 
-        // Sort by parent, then by sort_key (roots first)
-        self.processes.sort_by(|a, b| {
-            let a_parent = if a.is_root { 0 } else { a.ppid };
-            let b_parent = if b.is_root { 0 } else { b.ppid };
-            match a_parent.cmp(&b_parent) {
-                std::cmp::Ordering::Equal => a.sort_order(b, sort_key, ascending),
-                other => other,
-            }
-        });
-        self.reindex();
+        // Each group sorted once, so the tree costs O(n log n), not a scan of
+        // the whole list per process
+        let processes = &self.processes;
+        let by_sort_key =
+            |a: &usize, b: &usize| processes[*a].sort_order(&processes[*b], sort_key, ascending);
+        for siblings in children.values_mut() {
+            siblings.sort_by(by_sort_key);
+        }
+        roots.sort_by(by_sort_key);
 
         // Build display list in tree order
-        let mut display_list: Vec<i32> = Vec::new();
+        let mut display_list: Vec<i32> = Vec::with_capacity(self.processes.len());
 
-        // Check if PID 1 exists in our process list
-        let has_pid_1 = pids.contains(&1);
-
-        // Process root nodes
-        let root_indices: Vec<usize> = self
-            .processes
-            .iter()
-            .enumerate()
-            .filter(|(_, p)| p.is_root)
-            .map(|(i, _)| i)
-            .collect();
-
-        for idx in root_indices {
+        // Roots are always visible, at depth 0 (as the first pass left them)
+        for idx in roots {
             let pid = self.processes[idx].pid;
-            self.processes[idx].indent = 0;
-            self.processes[idx].tree_depth = 0;
-            self.processes[idx].is_visible = true; // Root processes are always visible
             display_list.push(pid);
 
             let show_children = self.processes[idx].show_children;
-            self.build_tree_branch(
-                pid,
-                0,
-                0,
-                show_children,
-                sort_key,
-                ascending,
-                &mut display_list,
-            );
+            self.build_tree_branch(pid, 0, 0, show_children, &children, &mut display_list);
         }
 
-        // If PID 1 is not in our list, handle its children specially
-        // These processes have ppid=1 but aren't marked as roots (they're children of the implicit init)
-        if !has_pid_1 {
-            // Process children of PID 1 as top-level entries (like roots but with tree connectors)
-            let pid_1_children: Vec<(usize, i32)> = self
-                .processes
-                .iter()
-                .enumerate()
-                .filter(|(_, p)| p.ppid == 1 && !p.is_root)
-                .map(|(i, p)| (i, p.pid))
-                .collect();
-
-            if !pid_1_children.is_empty() {
-                let last_idx = pid_1_children.len() - 1;
-
-                for (i, (idx, pid)) in pid_1_children.iter().enumerate() {
-                    let is_last = i == last_idx;
-
-                    // Add to display list
-                    display_list.push(*pid);
-
-                    // Set indent for PID 1 children (depth 1)
-                    let next_indent = 1; // 1 << 0 = 1
-                    let process = &mut self.processes[*idx];
-                    if is_last {
-                        process.indent = -next_indent;
-                    } else {
-                        process.indent = next_indent;
-                    }
-                    process.tree_depth = 1;
-                    process.is_visible = true;
-
-                    // Recursively process children
-                    let child_indent = if is_last { 0 } else { next_indent };
-                    let child_show = process.show_children;
-                    self.build_tree_branch(
-                        *pid,
-                        1,
-                        child_indent,
-                        child_show,
-                        sort_key,
-                        ascending,
-                        &mut display_list,
-                    );
-                }
-            }
+        // If PID 1 is not in our list, its children are drawn as its branch
+        // (with tree connectors), as though it were a root above them
+        if !self.contains(1) {
+            self.build_tree_branch(1, 0, 0, true, &children, &mut display_list);
         }
 
         // Store the display order
         self.tree_display_order = display_list;
     }
 
-    /// Recursively build tree branch
+    /// Recursively build tree branch, from each parent's sorted children
     fn build_tree_branch(
         &mut self,
         parent_id: i32,
         level: u32,
         indent: i32,
         show: bool,
-        sort_key: ProcessField,
-        ascending: bool,
+        children: &std::collections::HashMap<i32, Vec<usize>>,
         display_list: &mut Vec<i32>,
     ) {
-        // Find all children of this parent (matching C htop Row_isChildOf check)
-        let mut children: Vec<(usize, i32)> = self
-            .processes
-            .iter()
-            .enumerate()
-            .filter(|(_, p)| p.ppid == parent_id && p.pid != parent_id)
-            .map(|(i, p)| (i, p.pid))
-            .collect();
-
-        if children.is_empty() {
+        let Some(siblings) = children.get(&parent_id) else {
             return;
-        }
+        };
 
-        // Sort children by the sort key
-        // Since we're sorting children which are already in self.processes,
-        // we need to compare by looking up the processes by index
-        children.sort_by(|(idx_a, _), (idx_b, _)| {
-            let a = &self.processes[*idx_a];
-            let b = &self.processes[*idx_b];
-            a.sort_order(b, sort_key, ascending)
-        });
+        let last_idx = siblings.len() - 1;
 
-        let last_idx = children.len() - 1;
-
-        for (i, (idx, pid)) in children.iter().enumerate() {
+        for (i, &idx) in siblings.iter().enumerate() {
             let is_last = i == last_idx;
+            let pid = self.processes[idx].pid;
 
             // A parent comes before its children in the display list
-            display_list.push(*pid);
+            display_list.push(pid);
 
             // This level's bit; descendants get it only when this process has
             // later siblings, so a vertical line continues past it
@@ -2960,20 +2886,18 @@ impl ProcessList {
 
             // Recurse: a last child's descendants get no line at this level
             let child_indent = if is_last { indent } else { next_indent };
-            let process = &self.processes[*idx];
-            let child_show = show && process.show_children;
+            let child_show = show && self.processes[idx].show_children;
             self.build_tree_branch(
-                *pid,
+                pid,
                 level + 1,
                 child_indent,
                 child_show,
-                sort_key,
-                ascending,
+                children,
                 display_list,
             );
 
             // Then set this process's own indent; negative marks a last child
-            let process = &mut self.processes[*idx];
+            let process = &mut self.processes[idx];
             if is_last {
                 process.indent = -next_indent; // Negative indicates last child
             } else {
@@ -4466,6 +4390,43 @@ mod tests {
             helper_renderer.indent < 0,
             "Last Slack helper should have negative indent"
         );
+    }
+
+    #[test]
+    fn test_tree_draws_launchd_once_beside_pid_0() {
+        // macOS: kernel_task (PID 0) and launchd (PID 1) both have ppid 0
+        // launchd stays a root beside kernel_task, drawn once (C htop draws
+        // it under kernel_task)
+        let mut pl = ProcessList::new();
+        for (pid, ppid) in [(0, 0), (1, 0), (100, 1), (101, 100)] {
+            let mut p = Process::new(pid);
+            p.ppid = ppid;
+            pl.add(p, 0);
+        }
+        pl.build_tree(ProcessField::Pid, true);
+        assert_eq!(pl.tree_display_order, vec![0, 1, 100, 101]);
+        assert!(pl.get(0).unwrap().is_root && pl.get(1).unwrap().is_root);
+        assert_eq!(pl.get(1).unwrap().tree_depth, 0);
+        assert_eq!(pl.get(101).unwrap().tree_depth, 2);
+    }
+
+    #[test]
+    fn test_tree_sorts_siblings_by_the_sort_key() {
+        let mut pl = ProcessList::new();
+        let mut init = Process::new(1);
+        init.ppid = 0;
+        pl.add(init, 0);
+        for (pid, cpu) in [(10, 1.0), (11, 3.0), (12, 2.0), (13, 3.0)] {
+            let mut p = Process::new(pid);
+            p.ppid = 1;
+            p.percent_cpu = cpu;
+            pl.add(p, 0);
+        }
+        pl.build_tree(ProcessField::PercentCpu, false);
+        // Highest CPU first; equal ones by PID
+        assert_eq!(pl.tree_display_order, vec![1, 11, 13, 12, 10]);
+        pl.build_tree(ProcessField::PercentCpu, true);
+        assert_eq!(pl.tree_display_order, vec![1, 10, 12, 11, 13]);
     }
 
     #[test]
