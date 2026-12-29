@@ -7,6 +7,7 @@ use std::collections::{HashMap, HashSet};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use super::field_widths::FieldWidths;
+use super::io_rate_clock::{IoRateClock, system_clock_ms};
 #[cfg(target_os = "linux")]
 use super::process::ScanFlags;
 use super::process::{CommandStrParams, Process, ProcessField, ProcessList};
@@ -159,8 +160,8 @@ pub struct Machine {
     // Timing
     pub realtime: SystemTime,
     pub realtime_ms: u64,
-    /// Monotonic time of the last system-metric scan (every tick, paused or
-    /// not), for the disk I/O rates
+    /// Time of the last system-metric scan (every tick, paused or not) on a
+    /// clock that counts through suspend, for the disk and network I/O rates
     pub system_scan_ms: u64,
     pub monotonic_ms: u64,
     pub prev_monotonic_ms: u64,
@@ -199,14 +200,8 @@ pub struct Machine {
     pub disk_io_read_rate: f64,     // Bytes per second
     pub disk_io_write_rate: f64,    // Bytes per second
     pub disk_io_utilization: f64,   // Percentage utilization (across all disks)
-    /// Monotonic time of the last successful disk reading
-    pub disk_io_last_update: u64,
-    /// Successful disk readings so far (saturating); rates need two
-    pub disk_io_samples: u32,
-    /// Time between the last two successful disk readings
-    pub disk_io_interval_ms: u64,
-    /// The last disk reading failed, or this platform has none
-    pub disk_io_unavailable: bool,
+    /// When the disks were read
+    pub disk_io_clock: IoRateClock,
 
     // Network IO statistics
     pub net_io_bytes_received: u64, // Total bytes received (cumulative)
@@ -217,7 +212,8 @@ pub struct Machine {
     pub net_io_transmit_rate: f64,  // Bytes per second
     pub net_io_receive_packets: u64, // Packets per second (rate)
     pub net_io_transmit_packets: u64, // Packets per second (rate)
-    pub net_io_last_update: u64,    // Last update time in ms
+    /// When the network was read
+    pub net_io_clock: IoRateClock,
 
     // Users
     pub users_table: UsersTable,
@@ -320,10 +316,7 @@ impl Machine {
             disk_io_read_rate: 0.0,
             disk_io_write_rate: 0.0,
             disk_io_utilization: 0.0,
-            disk_io_last_update: 0,
-            disk_io_samples: 0,
-            disk_io_interval_ms: 0,
-            disk_io_unavailable: false,
+            disk_io_clock: IoRateClock::default(),
             net_io_bytes_received: 0,
             net_io_bytes_transmitted: 0,
             net_io_packets_received: 0,
@@ -332,7 +325,7 @@ impl Machine {
             net_io_transmit_rate: 0.0,
             net_io_receive_packets: 0,
             net_io_transmit_packets: 0,
-            net_io_last_update: 0,
+            net_io_clock: IoRateClock::default(),
             users_table: UsersTable::new(),
             htop_user_id,
             max_user_id: 0,
@@ -398,9 +391,10 @@ impl Machine {
     /// Perform a full system scan
     pub fn scan(&mut self) {
         // Timestamps for a system-metric scan, which runs every tick even
-        // while paused: disk I/O rates use the monotonic one, so a clock
-        // step cannot bend them; network rates use realtime_ms
-        self.system_scan_ms = (self.monotonic_origin.elapsed().as_millis() as u64).max(1);
+        // while paused. The disk and network I/O rates use system_scan_ms,
+        // a monotonic clock that counts through suspend (not monotonic_ms,
+        // which only the table scans advance)
+        self.system_scan_ms = system_clock_ms();
         self.realtime = SystemTime::now();
         self.realtime_ms = self
             .realtime
@@ -491,17 +485,14 @@ impl Machine {
         self.needs_sort = true;
     }
 
-    /// Whether the disks were read under `min_interval_ms` ago, so the next
-    /// reading should wait to give rates a sane span (C htop uses 500 ms)
-    pub fn disk_io_read_recently(&self, min_interval_ms: u64) -> bool {
-        self.disk_io_last_update > 0
-            && self.system_scan_ms < self.disk_io_last_update + min_interval_ms
+    /// Whether the disks are due to be read again (rate limited to give
+    /// rates a sane span)
+    pub fn disk_io_read_due(&self) -> bool {
+        self.disk_io_clock.due(self.system_scan_ms)
     }
 
     /// Store a successful disk reading (cumulative totals) taken now, with
-    /// the rates and busy time since the previous one. Times come from the
-    /// system scan's monotonic clock, so a clock step cannot bend the rates
-    /// or the stale check, and they advance while paused.
+    /// the rates and busy time since the previous one
     pub fn record_disk_io_sample(
         &mut self,
         bytes_read: u64,
@@ -509,33 +500,66 @@ impl Machine {
         busy_ms: u64,
         num_disks: u64,
     ) {
-        let now_ms = self.system_scan_ms;
-        if self.disk_io_last_update > 0 {
-            let interval_ms = now_ms.saturating_sub(self.disk_io_last_update);
-            self.disk_io_interval_ms = interval_ms;
-            if interval_ms > 0 {
-                let per_second = 1000.0 / interval_ms as f64;
-                let delta = |now: u64, before: u64| now.saturating_sub(before) as f64;
-                self.disk_io_read_rate = delta(bytes_read, self.disk_io_read_bytes) * per_second;
-                self.disk_io_write_rate =
-                    delta(bytes_written, self.disk_io_write_bytes) * per_second;
-                // Summed over the disks, so over 100 when several are busy
-                self.disk_io_utilization =
-                    delta(busy_ms, self.disk_io_ms_time_spend) * 100.0 / interval_ms as f64;
-            }
+        if let Some(interval_ms) = self.disk_io_clock.read(self.system_scan_ms)
+            && interval_ms > 0
+        {
+            let per_second = 1000.0 / interval_ms as f64;
+            let delta = |now: u64, before: u64| now.saturating_sub(before) as f64;
+            self.disk_io_read_rate = delta(bytes_read, self.disk_io_read_bytes) * per_second;
+            self.disk_io_write_rate = delta(bytes_written, self.disk_io_write_bytes) * per_second;
+            // Summed over the disks, so over 100 when several are busy
+            self.disk_io_utilization =
+                delta(busy_ms, self.disk_io_ms_time_spend) * 100.0 / interval_ms as f64;
         }
         self.disk_io_read_bytes = bytes_read;
         self.disk_io_write_bytes = bytes_written;
         self.disk_io_ms_time_spend = busy_ms;
         self.disk_io_num_disks = num_disks;
-        self.disk_io_last_update = now_ms;
-        self.disk_io_samples = self.disk_io_samples.saturating_add(1);
-        self.disk_io_unavailable = false;
     }
 
     /// Note that disk statistics could not be read
     pub fn mark_disk_io_unavailable(&mut self) {
-        self.disk_io_unavailable = true;
+        self.disk_io_clock.failed(self.system_scan_ms);
+    }
+
+    /// Whether the network is due to be read again
+    pub fn net_io_read_due(&self) -> bool {
+        self.net_io_clock.due(self.system_scan_ms)
+    }
+
+    /// Store a successful network reading (cumulative totals over the
+    /// interfaces, loopback excluded) taken now, with the rates since the
+    /// previous one
+    pub fn record_net_io_sample(
+        &mut self,
+        bytes_received: u64,
+        bytes_transmitted: u64,
+        packets_received: u64,
+        packets_transmitted: u64,
+    ) {
+        if let Some(interval_ms) = self.net_io_clock.read(self.system_scan_ms)
+            && interval_ms > 0
+        {
+            let rate = |now: u64, before: u64| {
+                now.saturating_sub(before) as f64 * 1000.0 / interval_ms as f64
+            };
+            self.net_io_receive_rate = rate(bytes_received, self.net_io_bytes_received);
+            self.net_io_transmit_rate = rate(bytes_transmitted, self.net_io_bytes_transmitted);
+            // Whole packets per second, as C htop
+            self.net_io_receive_packets =
+                rate(packets_received, self.net_io_packets_received) as u64;
+            self.net_io_transmit_packets =
+                rate(packets_transmitted, self.net_io_packets_transmitted) as u64;
+        }
+        self.net_io_bytes_received = bytes_received;
+        self.net_io_bytes_transmitted = bytes_transmitted;
+        self.net_io_packets_received = packets_received;
+        self.net_io_packets_transmitted = packets_transmitted;
+    }
+
+    /// Note that network statistics could not be read
+    pub fn mark_net_io_unavailable(&mut self) {
+        self.net_io_clock.failed(self.system_scan_ms);
     }
 
     /// Get time delta in milliseconds since last scan

@@ -3,7 +3,8 @@
 //! Displays the percentage of time the disks were busy, as C htop's
 //! DiskIOTimeMeter.
 
-use super::diskio_meter::{BUSY_NOTICE_PERCENT, RateStatus, busy_fraction};
+use super::RateStatus;
+use super::diskio_meter::{BUSY_NOTICE_PERCENT, busy_fraction};
 use super::{BarSegment, GraphData, Meter, MeterArea, MeterMode, TextSegment};
 use super::{draw_bar_with_text, draw_graph, draw_led, draw_text_segments};
 use crate::core::{Machine, Settings};
@@ -114,7 +115,7 @@ impl Meter for DiskIOTimeMeter {
     }
 
     fn update(&mut self, machine: &Machine) {
-        self.status = RateStatus::of(machine);
+        self.status = RateStatus::of(&machine.disk_io_clock);
         if self.status != RateStatus::Data {
             return;
         }
@@ -161,9 +162,11 @@ mod tests {
     /// A machine with two disk readings a second apart
     fn machine_with(utilization: f64, num_disks: u64) -> Machine {
         Machine {
-            disk_io_last_update: 99_000,
-            disk_io_interval_ms: 1_000,
-            disk_io_samples: 2,
+            disk_io_clock: crate::core::IoRateClock {
+                samples: 2,
+                interval_ms: 1_000,
+                ..Default::default()
+            },
             disk_io_num_disks: num_disks,
             disk_io_utilization: utilization,
             ..Default::default()
@@ -202,7 +205,7 @@ mod tests {
         let mut meter = DiskIOTimeMeter::new();
         let mut machine = machine_with(10.0, 1);
         // Rates averaged over a minute-long gap between readings
-        machine.disk_io_interval_ms = 60_000;
+        machine.disk_io_clock.interval_ms = 60_000;
         meter.update(&machine);
         assert_eq!(meter.short_text(), "stale");
     }

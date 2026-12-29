@@ -2,39 +2,13 @@
 //!
 //! Displays disk read/write rates and utilization, matching C htop's DiskIOMeter.
 
+use super::RateStatus;
 use super::{
     BarSegment, GraphData, Meter, MeterArea, MeterMode, draw_bar_with_text, draw_graph, draw_led,
 };
 use crate::core::{Machine, Settings};
 use crate::ui::ColorElement;
 use crate::ui::Crt;
-
-/// Rate status for the disk IO meters
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum RateStatus {
-    Init,   // Initializing, no previous data
-    Data,   // Have valid rate data
-    Stale,  // Data is stale (> 30 seconds old)
-    NoData, // No data available (read failed)
-}
-
-impl RateStatus {
-    /// Whether the machine's disk figures are usable, as C htop's
-    /// DiskIOUpdateCache: no data when they cannot be read, initialising
-    /// until a second reading gives rates, stale when those rates span over
-    /// 30 seconds (after a suspend, or a run of failed reads)
-    pub(super) fn of(machine: &Machine) -> Self {
-        if machine.disk_io_unavailable {
-            Self::NoData
-        } else if machine.disk_io_samples < 2 {
-            Self::Init
-        } else if machine.disk_io_interval_ms > 30_000 {
-            Self::Stale
-        } else {
-            Self::Data
-        }
-    }
-}
 
 /// Busy time above this percentage is highlighted, as C htop
 pub(super) const BUSY_NOTICE_PERCENT: f64 = 40.0;
@@ -124,7 +98,7 @@ impl Meter for DiskIOMeter {
 
     fn update(&mut self, machine: &Machine) {
         // Rates may be 0 when the disks are idle; that is still data
-        self.status = RateStatus::of(machine);
+        self.status = RateStatus::of(&machine.disk_io_clock);
         if self.status != RateStatus::Data {
             return;
         }
@@ -314,9 +288,9 @@ mod tests {
         };
         read_at(&mut machine, 9_000, 0, 0);
         // One reading gives no rates yet
-        assert_eq!(RateStatus::of(&machine), RateStatus::Init);
+        assert_eq!(RateStatus::of(&machine.disk_io_clock), RateStatus::Init);
         read_at(&mut machine, 10_000, 4096, 500);
-        assert_eq!(RateStatus::of(&machine), RateStatus::Data);
+        assert_eq!(RateStatus::of(&machine.disk_io_clock), RateStatus::Data);
         // 4 KiB and 500 ms busy over one second
         assert_eq!(machine.disk_io_read_rate, 4096.0);
         assert_eq!(machine.disk_io_utilization, 50.0);
@@ -325,11 +299,11 @@ mod tests {
         assert_eq!(busy_fraction(50.0, 0), 0.0);
         // Rates over a long gap (a suspend) are stale, however recent
         read_at(&mut machine, 45_000, 4096, 500);
-        assert_eq!(RateStatus::of(&machine), RateStatus::Stale);
+        assert_eq!(RateStatus::of(&machine.disk_io_clock), RateStatus::Stale);
         read_at(&mut machine, 46_000, 4096, 500);
-        assert_eq!(RateStatus::of(&machine), RateStatus::Data);
+        assert_eq!(RateStatus::of(&machine.disk_io_clock), RateStatus::Data);
         machine.mark_disk_io_unavailable();
-        assert_eq!(RateStatus::of(&machine), RateStatus::NoData);
+        assert_eq!(RateStatus::of(&machine.disk_io_clock), RateStatus::NoData);
     }
 
     // ==================== Constructor Tests ====================
@@ -439,8 +413,10 @@ mod tests {
     fn test_diskio_meter_update_with_data() {
         let mut meter = DiskIOMeter::new();
         let machine = Machine {
-            disk_io_last_update: 1000,
-            disk_io_samples: 2,
+            disk_io_clock: crate::core::IoRateClock {
+                samples: 2,
+                ..Default::default()
+            },
             disk_io_read_rate: 1024.0 * 1024.0, // 1 MiB/s
             disk_io_write_rate: 512.0 * 1024.0, // 512 KiB/s
             disk_io_utilization: 50.0,
@@ -460,10 +436,12 @@ mod tests {
     fn test_diskio_meter_update_stale() {
         let mut meter = DiskIOMeter::new();
         let machine = Machine {
-            disk_io_last_update: 1000,
-            disk_io_samples: 2,
-            disk_io_num_disks: 1,        // Need disks to not be Init
-            disk_io_interval_ms: 31_000, // rates over > 30 s are stale
+            disk_io_clock: crate::core::IoRateClock {
+                samples: 2,
+                interval_ms: 31_000, // rates over > 30 s are stale
+                ..Default::default()
+            },
+            disk_io_num_disks: 1,
             ..Default::default()
         };
         meter.update(&machine);

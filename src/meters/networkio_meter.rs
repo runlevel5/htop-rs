@@ -2,21 +2,13 @@
 //!
 //! Displays network receive/transmit rates and packet counts, matching C htop's NetworkIOMeter.
 
+use super::RateStatus;
 use super::{
     BarSegment, GraphData, Meter, MeterArea, MeterMode, draw_bar_with_text, draw_graph, draw_led,
 };
 use crate::core::{Machine, Settings};
 use crate::ui::ColorElement;
 use crate::ui::Crt;
-
-/// Rate status for network IO meter
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum RateStatus {
-    Init,   // Initializing, no previous data
-    Data,   // Have valid rate data
-    Stale,  // Data is stale (> 30 seconds old)
-    NoData, // No data available (read failed)
-}
 
 /// Network IO Meter
 ///
@@ -89,23 +81,10 @@ impl Meter for NetworkIOMeter {
     }
 
     fn update(&mut self, machine: &Machine) {
-        // Check if we have valid data
-        if machine.net_io_last_update == 0 {
-            self.status = RateStatus::Init;
+        self.status = RateStatus::of(&machine.net_io_clock);
+        if self.status != RateStatus::Data {
             return;
         }
-
-        // Check for stale data (> 30 seconds)
-        let time_since_update = machine
-            .realtime_ms
-            .saturating_sub(machine.net_io_last_update);
-        if time_since_update > 30000 {
-            self.status = RateStatus::Stale;
-            return;
-        }
-
-        // We have valid data
-        self.status = RateStatus::Data;
         self.receive_rate = machine.net_io_receive_rate;
         self.transmit_rate = machine.net_io_transmit_rate;
         self.receive_packets = machine.net_io_receive_packets;
@@ -363,11 +342,35 @@ mod tests {
     }
 
     #[test]
+    fn rates_come_from_the_system_scan_clock() {
+        let mut machine = Machine::default();
+        let read_at = |machine: &mut Machine, ms: u64, rx: u64| {
+            machine.system_scan_ms = ms;
+            machine.record_net_io_sample(rx, 0, rx / 100, 0);
+        };
+        read_at(&mut machine, 1_000, 0);
+        assert_eq!(RateStatus::of(&machine.net_io_clock), RateStatus::Init);
+        read_at(&mut machine, 3_000, 4_000);
+        assert_eq!(RateStatus::of(&machine.net_io_clock), RateStatus::Data);
+        assert_eq!(machine.net_io_receive_rate, 2_000.0);
+        assert_eq!(machine.net_io_receive_packets, 20);
+        // Readings wait 500 ms on this clock, whatever the wall clock does
+        machine.system_scan_ms = 3_200;
+        assert!(!machine.net_io_read_due());
+        machine.system_scan_ms = 3_600;
+        assert!(machine.net_io_read_due());
+        machine.mark_net_io_unavailable();
+        assert_eq!(RateStatus::of(&machine.net_io_clock), RateStatus::NoData);
+    }
+
+    #[test]
     fn test_networkio_meter_update_with_data() {
         let mut meter = NetworkIOMeter::new();
         let machine = Machine {
-            net_io_last_update: 1000,
-            realtime_ms: 1500,
+            net_io_clock: crate::core::IoRateClock {
+                samples: 2,
+                ..Default::default()
+            },
             net_io_receive_rate: 1024.0 * 1024.0, // 1 MiB/s
             net_io_transmit_rate: 512.0 * 1024.0, // 512 KiB/s
             net_io_receive_packets: 1000,
@@ -387,8 +390,11 @@ mod tests {
     fn test_networkio_meter_update_stale() {
         let mut meter = NetworkIOMeter::new();
         let machine = Machine {
-            net_io_last_update: 1000,
-            realtime_ms: 32000, // > 30 seconds = stale
+            net_io_clock: crate::core::IoRateClock {
+                samples: 2,
+                interval_ms: 31_000,
+                ..Default::default()
+            },
             ..Default::default()
         };
         meter.update(&machine);

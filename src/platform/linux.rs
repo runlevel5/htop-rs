@@ -1385,13 +1385,10 @@ pub fn scan_cpu_frequency(machine: &mut Machine) {
     scan_cpu_frequency_from_cpuinfo(machine);
 }
 
-/// Minimum time between disk IO cache updates (in milliseconds)
-const DISK_IO_CACHE_DELAY_MS: u64 = 500;
-
 /// Scan disk IO statistics using procfs crate
 /// This matches C htop's Platform_getDiskIO behavior
 pub fn scan_disk_io(machine: &mut Machine) {
-    if machine.disk_io_read_recently(DISK_IO_CACHE_DELAY_MS) {
+    if !machine.disk_io_read_due() {
         return;
     }
 
@@ -1437,71 +1434,29 @@ pub fn scan_disk_io(machine: &mut Machine) {
     machine.record_disk_io_sample(read_sum * 512, write_sum * 512, time_spend_sum, num_disks);
 }
 
-/// Minimum time between network IO cache updates (in milliseconds)
-const NETWORK_IO_CACHE_DELAY_MS: u64 = 500;
-
 /// Scan network IO statistics using procfs crate
 /// This matches C htop's Platform_getNetworkIO behavior
 pub fn scan_network_io(machine: &mut Machine) {
-    // Rate limiting: only update every NETWORK_IO_CACHE_DELAY_MS
-    let now_ms = machine.realtime_ms;
-    if machine.net_io_last_update > 0
-        && now_ms < machine.net_io_last_update + NETWORK_IO_CACHE_DELAY_MS
-    {
+    if !machine.net_io_read_due() {
         return;
     }
-
-    let dev_stats = match procfs::net::dev_status() {
-        Ok(stats) => stats,
-        Err(_) => return,
+    let Ok(dev_stats) = procfs::net::dev_status() else {
+        machine.mark_net_io_unavailable();
+        return;
     };
 
-    let mut bytes_received: u64 = 0;
-    let mut packets_received: u64 = 0;
-    let mut bytes_transmitted: u64 = 0;
-    let mut packets_transmitted: u64 = 0;
-
+    let (mut rx_bytes, mut rx_packets, mut tx_bytes, mut tx_packets) = (0u64, 0u64, 0u64, 0u64);
     for (interface, status) in dev_stats {
         // Skip loopback interface (like C htop)
         if interface == "lo" {
             continue;
         }
-
-        bytes_received += status.recv_bytes;
-        packets_received += status.recv_packets;
-        bytes_transmitted += status.sent_bytes;
-        packets_transmitted += status.sent_packets;
+        rx_bytes += status.recv_bytes;
+        rx_packets += status.recv_packets;
+        tx_bytes += status.sent_bytes;
+        tx_packets += status.sent_packets;
     }
-
-    // Calculate rates if we have previous data
-    if machine.net_io_last_update > 0 {
-        let elapsed_ms = now_ms.saturating_sub(machine.net_io_last_update);
-        if elapsed_ms > 0 {
-            // Calculate byte rates in bytes per second
-            let rx_bytes_delta = bytes_received.saturating_sub(machine.net_io_bytes_received);
-            let tx_bytes_delta = bytes_transmitted.saturating_sub(machine.net_io_bytes_transmitted);
-
-            // Calculate packet rates in packets per second
-            let rx_packets_delta = packets_received.saturating_sub(machine.net_io_packets_received);
-            let tx_packets_delta =
-                packets_transmitted.saturating_sub(machine.net_io_packets_transmitted);
-
-            // Rate = delta * 1000 / elapsed_ms (to get per-second rate)
-            machine.net_io_receive_rate = (rx_bytes_delta as f64) * 1000.0 / (elapsed_ms as f64);
-            machine.net_io_transmit_rate = (tx_bytes_delta as f64) * 1000.0 / (elapsed_ms as f64);
-            machine.net_io_receive_packets =
-                ((rx_packets_delta as f64) * 1000.0 / (elapsed_ms as f64)) as u64;
-            machine.net_io_transmit_packets =
-                ((tx_packets_delta as f64) * 1000.0 / (elapsed_ms as f64)) as u64;
-        }
-    }
-
-    // Store current values for next iteration
-    machine.net_io_bytes_received = bytes_received;
-    machine.net_io_bytes_transmitted = bytes_transmitted;
-    machine.net_io_packets_received = packets_received;
-    machine.net_io_packets_transmitted = packets_transmitted;
-    machine.net_io_last_update = now_ms;
+    machine.record_net_io_sample(rx_bytes, tx_bytes, rx_packets, tx_packets);
 }
 
 /// Scan file descriptor statistics using procfs crate

@@ -171,8 +171,8 @@ pub fn scan_network_io(machine: &mut Machine) {
     }
     #[cfg(target_os = "macos")]
     {
-        // TODO: macOS network IO statistics
-        let _ = machine;
+        // TODO: macOS network IO statistics; until then the meter says "no data"
+        machine.mark_net_io_unavailable();
     }
     #[cfg(target_os = "aix")]
     {
