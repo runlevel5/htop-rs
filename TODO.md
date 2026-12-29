@@ -1,7 +1,8 @@
 # TODO
 
-Open work, in three parts: features that are not implemented yet, engineering
-debt found by review, and notes on how to verify changes. Finished work is
+The current status of htop-rs: features that are not implemented yet,
+planned enhancements, engineering debt found by review, differences from C
+htop, known issues, and notes on how to verify changes. Finished work is
 described in [IMPROVEMENTS.md](IMPROVEMENTS.md) and
 [ARCHITECTURE.md](ARCHITECTURE.md), not here.
 
@@ -169,7 +170,13 @@ from C htop's `Process_makeCommandStr` in ways that change ordinary output:
 
 ## Known Issues
 
-Found by reviews in December 2026 and not yet fixed.
+- **Kitty keyboard protocol**: htop-rs has known compatibility issues with
+  terminal emulators that use the
+  [Kitty keyboard protocol](https://sw.kovidgoyal.net/kitty/keyboard-protocol/).
+  If keyboard input misbehaves, disable the Kitty keyboard protocol in the
+  terminal's settings.
+
+Found by reviews in December 2026:
 
 - The Setup screen (F2) scans synchronously on the UI's `Machine`, whose
   `monotonic_ms` and `prev_monotonic_ms` come from the table scanner's
