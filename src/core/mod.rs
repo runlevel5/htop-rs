@@ -9,12 +9,14 @@
 #![allow(dead_code)]
 
 mod field_widths;
+mod io_rate_clock;
 mod machine;
 mod process;
 mod settings;
 mod table_scanner;
 
 pub use field_widths::*;
+pub use io_rate_clock::*;
 pub use machine::*;
 pub use process::*;
 pub use settings::*;

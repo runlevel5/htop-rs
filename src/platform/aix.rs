@@ -538,12 +538,9 @@ pub fn scan_memory(machine: &mut Machine) {
     machine.used_swap = mem.pgsp_total.saturating_sub(mem.pgsp_free) * PAGE_KB;
 }
 
-/// Minimum time between disk and network IO updates (in milliseconds)
-const IO_CACHE_DELAY_MS: u64 = 500;
-
 /// Scan disk IO statistics from perfstat
 pub fn scan_disk_io(machine: &mut Machine) {
-    if machine.disk_io_read_recently(IO_CACHE_DELAY_MS) {
+    if !machine.disk_io_read_due() {
         return;
     }
 
@@ -562,13 +559,13 @@ pub fn scan_disk_io(machine: &mut Machine) {
 
 /// Scan network IO statistics from perfstat, excluding loopback interfaces
 pub fn scan_network_io(machine: &mut Machine) {
-    let now_ms = machine.realtime_ms;
-    if machine.net_io_last_update > 0 && now_ms < machine.net_io_last_update + IO_CACHE_DELAY_MS {
+    if !machine.net_io_read_due() {
         return;
     }
 
     let interfaces = perfstat_list(perfstat_netinterface);
     if interfaces.is_empty() {
+        machine.mark_net_io_unavailable();
         return;
     }
 
@@ -582,26 +579,7 @@ pub fn scan_network_io(machine: &mut Machine) {
         tx_bytes += iface.obytes;
         tx_packets += iface.opackets;
     }
-
-    if machine.net_io_last_update > 0 {
-        let elapsed_ms = now_ms.saturating_sub(machine.net_io_last_update);
-        if elapsed_ms > 0 {
-            let rate =
-                |now: u64, prev: u64| now.saturating_sub(prev) as f64 * 1000.0 / elapsed_ms as f64;
-            machine.net_io_receive_rate = rate(rx_bytes, machine.net_io_bytes_received);
-            machine.net_io_transmit_rate = rate(tx_bytes, machine.net_io_bytes_transmitted);
-            machine.net_io_receive_packets =
-                rate(rx_packets, machine.net_io_packets_received) as u64;
-            machine.net_io_transmit_packets =
-                rate(tx_packets, machine.net_io_packets_transmitted) as u64;
-        }
-    }
-
-    machine.net_io_bytes_received = rx_bytes;
-    machine.net_io_bytes_transmitted = tx_bytes;
-    machine.net_io_packets_received = rx_packets;
-    machine.net_io_packets_transmitted = tx_packets;
-    machine.net_io_last_update = now_ms;
+    machine.record_net_io_sample(rx_bytes, tx_bytes, rx_packets, tx_packets);
 }
 
 /// AIX has no system-wide open file count, so the meter shows N/A

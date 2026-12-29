@@ -619,6 +619,33 @@ impl From<MeterMode> for crate::core::MeterMode {
     }
 }
 
+/// Whether a rate meter's figures are usable, as C htop's rate meters
+/// (DiskIOMeter, NetworkIOMeter)
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum RateStatus {
+    /// Waiting for a second reading to take rates from
+    Init,
+    Data,
+    /// The rates span over 30 seconds (after a suspend, or failed reads)
+    Stale,
+    /// The figures cannot be read
+    NoData,
+}
+
+impl RateStatus {
+    pub(crate) fn of(clock: &crate::core::IoRateClock) -> Self {
+        if clock.unavailable {
+            Self::NoData
+        } else if clock.samples < 2 {
+            Self::Init
+        } else if clock.is_stale() {
+            Self::Stale
+        } else {
+            Self::Data
+        }
+    }
+}
+
 /// Meter trait - all meters implement this
 ///
 /// Meters must be `Send` to support parallel updates via rayon.

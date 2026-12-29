@@ -4,7 +4,7 @@
 //! This is a simplified version of DiskIOMeter that focuses only on transfer rates,
 //! without utilization percentage.
 
-use super::diskio_meter::RateStatus;
+use super::RateStatus;
 use super::{GraphData, Meter, MeterArea, MeterMode, draw_bar, draw_graph, draw_led};
 use crate::core::{Machine, Settings};
 use crate::ui::{ColorElement, Crt};
@@ -75,7 +75,7 @@ impl Meter for DiskIORateMeter {
 
     fn update(&mut self, machine: &Machine) {
         // Rates may be 0 when the disks are idle; that is still data
-        self.status = RateStatus::of(machine);
+        self.status = RateStatus::of(&machine.disk_io_clock);
         if self.status != RateStatus::Data {
             return;
         }
@@ -355,9 +355,11 @@ mod tests {
     fn test_diskio_rate_meter_update_with_data() {
         let mut meter = DiskIORateMeter::new();
         let machine = Machine {
-            disk_io_last_update: 1000,
-            disk_io_samples: 2,
-            disk_io_num_disks: 1,               // Need disks to not be Init
+            disk_io_clock: crate::core::IoRateClock {
+                samples: 2,
+                ..Default::default()
+            },
+            disk_io_num_disks: 1,
             disk_io_read_rate: 1024.0 * 1024.0, // 1 MiB/s
             disk_io_write_rate: 512.0 * 1024.0, // 512 KiB/s
             ..Default::default()
@@ -373,10 +375,12 @@ mod tests {
     fn test_diskio_rate_meter_update_stale() {
         let mut meter = DiskIORateMeter::new();
         let machine = Machine {
-            disk_io_last_update: 1000,
-            disk_io_samples: 2,
-            disk_io_num_disks: 1,        // Need disks to not be Init
-            disk_io_interval_ms: 31_000, // rates over > 30 s are stale
+            disk_io_clock: crate::core::IoRateClock {
+                samples: 2,
+                interval_ms: 31_000, // rates over > 30 s are stale
+                ..Default::default()
+            },
+            disk_io_num_disks: 1,
             ..Default::default()
         };
         meter.update(&machine);
