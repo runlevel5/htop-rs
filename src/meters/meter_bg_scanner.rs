@@ -28,6 +28,7 @@
 //!             │ - Battery: pmset / sysfs reads               │
 //!             │ - PSI: /proc/pressure files                  │
 //!             │ - SELinux: selinuxfs mount and mode          │
+//!             │ - HugePages, Zram: a few sysfs files         │
 //!             │ - GPU: nvidia-smi (future)                   │
 //!             │ - etc.                                       │
 //!             └──────────────────────────────────────────────┘
@@ -46,16 +47,20 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 use super::battery_meter::ACPresence;
+use super::hugepages_meter::HugePageUsage;
 use super::pressure_stall_meter::{PsiLines, PsiResource};
 use super::selinux_meter::SelinuxState;
+use super::zram_meter::ZramUsage;
 
 /// Unique identifier for meter types that need expensive data
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum MeterDataId {
     Battery,
+    HugePages,
     /// One /proc/pressure file, shared by its "some" and "full" meters
     Pressure(PsiResource),
     SELinux,
+    Zram,
 }
 
 /// Expensive data collected for meters
@@ -67,9 +72,13 @@ pub enum MeterExpensiveData {
         ac_presence: ACPresence,
         available: bool,
     },
+    /// None where the system has no huge pages to read
+    HugePages(Option<HugePageUsage>),
     /// Both lines of a /proc/pressure file
     Pressure(PsiLines),
     SELinux(SelinuxState),
+    /// None where the system has no zram to read
+    Zram(Option<ZramUsage>),
 }
 
 /// Result map from background collection
@@ -82,7 +91,7 @@ impl MeterDataId {
         match self {
             // pmset on macOS; a few sysfs reads elsewhere
             Self::Battery => !cfg!(target_os = "macos"),
-            Self::Pressure(_) | Self::SELinux => true,
+            Self::HugePages | Self::Pressure(_) | Self::SELinux | Self::Zram => true,
         }
     }
 }
@@ -177,6 +186,8 @@ fn collect_for_meter(id: MeterDataId) -> Option<MeterExpensiveData> {
             Some(MeterExpensiveData::Pressure(PsiLines::read(resource)))
         }
         MeterDataId::SELinux => Some(MeterExpensiveData::SELinux(SelinuxState::current())),
+        MeterDataId::HugePages => Some(MeterExpensiveData::HugePages(HugePageUsage::read())),
+        MeterDataId::Zram => Some(MeterExpensiveData::Zram(ZramUsage::read())),
     }
 }
 

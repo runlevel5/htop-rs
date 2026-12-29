@@ -771,15 +771,15 @@ impl MeterType {
             "Battery" => Some(Box::new(BatteryMeter::new())),
             "DiskIO" => Some(Box::new(DiskIOMeter::new())),
             "NetworkIO" => Some(Box::new(NetworkIOMeter::new())),
-            // Stub meters (not yet implemented)
+            "HugePages" => Some(Box::new(HugePagesMeter::new())),
+            "Zram" => Some(Box::new(ZramMeter::new())),
             "MemorySwap" => Some(Box::new(MemorySwapMeter::new())),
             "System" => Some(Box::new(SystemMeter::new())),
             "DiskIORate" => Some(Box::new(DiskIORateMeter::new())),
             "DiskIOTime" => Some(Box::new(DiskIOTimeMeter::new())),
             "FileDescriptors" => Some(Box::new(FileDescriptorsMeter::new())),
+            // GPU, Systemd, SystemdUser and the ZFS meters are stubs (TODO.md)
             "GPU" => Some(Box::new(GpuMeter::new())),
-            "HugePages" => Some(Box::new(HugePagesMeter::new())),
-            "Zram" => Some(Box::new(ZramMeter::new())),
             "SELinux" => Some(Box::new(SELinuxMeter::new())),
             "Systemd" => Some(Box::new(SystemdMeter::new())),
             "SystemdUser" => Some(Box::new(SystemdUserMeter::new())),
@@ -796,6 +796,37 @@ impl MeterType {
 // ============================================================================
 // Shared Helper Functions
 // ============================================================================
+
+/// Draw a meter whose data this system does not have (a Linux meter listed
+/// in an htoprc used elsewhere): "no data" in every mode
+pub fn draw_no_data(crt: &mut Crt, area: MeterArea, mode: MeterMode, caption: &str) {
+    const NO_DATA: &str = "no data";
+    match mode {
+        // Bar captions are 3 characters wide (C htop)
+        MeterMode::Bar => {
+            let caption = format!("{caption:<3.3}");
+            draw_bar_with_text(crt, area, &caption, &[], 1.0, NO_DATA);
+        }
+        // A graph would look the same as one of an idle meter
+        MeterMode::Text | MeterMode::Graph | MeterMode::StackedGraph => {
+            let label = crt.color(crate::ui::ColorElement::MeterText);
+            let error = crt.color(crate::ui::ColorElement::MeterValueError);
+            let caption = format!("{caption}:");
+            let segments = [
+                TextSegment {
+                    text: &caption,
+                    attr: label,
+                },
+                TextSegment {
+                    text: NO_DATA,
+                    attr: error,
+                },
+            ];
+            draw_text_segments(crt, area.x, area.y, &segments);
+        }
+        MeterMode::Led => draw_led(crt, area, caption, &format!(":{NO_DATA}")),
+    }
+}
 
 /// Format a memory/size value in human-readable format (K/M/G/T/P)
 ///
@@ -1935,6 +1966,34 @@ pub fn draw_led(crt: &mut Crt, area: MeterArea, caption: &str, text: &str) {
     crt.with_window(|win| {
         let _ = win.attrset(reset_attr);
     });
+}
+
+/// A directory for a test to fill, removed when dropped
+#[cfg(test)]
+pub(crate) struct TestDir(std::path::PathBuf);
+
+#[cfg(test)]
+impl TestDir {
+    pub(crate) fn new() -> Self {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        static NEXT: AtomicUsize = AtomicUsize::new(0);
+        let n = NEXT.fetch_add(1, Ordering::Relaxed);
+        let path = std::env::temp_dir().join(format!("htop-rs-test-{}-{n}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&path);
+        std::fs::create_dir_all(&path).unwrap();
+        Self(path)
+    }
+
+    pub(crate) fn path(&self) -> &std::path::Path {
+        &self.0
+    }
+}
+
+#[cfg(test)]
+impl Drop for TestDir {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
 }
 
 #[cfg(test)]
