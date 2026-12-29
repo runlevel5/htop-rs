@@ -23,8 +23,6 @@ use super::function_bar::FunctionBar;
 use super::header::Header;
 use super::panel::{HandlerResult, Panel};
 use super::rich_string::RichString;
-#[cfg(target_os = "linux")]
-use crate::core::ScanFlags;
 use crate::core::{
     ColorScheme, HeaderLayout, Machine, MeterConfig, MeterMode, ProcessField, ScreenSettings,
     Settings,
@@ -3647,14 +3645,17 @@ impl SetupScreen {
         None
     }
 
-    /// Run the setup screen
+    /// Run the setup screen. Takes the main screen's last refresh time, and
+    /// returns the time of Setup's own last refresh, if it refreshed, so
+    /// neither refreshes the system data just after the other.
     pub fn run(
         &mut self,
         settings: &mut Settings,
         crt: &mut Crt,
         header: &mut Header,
         machine: &mut Machine,
-    ) {
+        main_last_update: std::time::Instant,
+    ) -> Option<std::time::Instant> {
         // Get header height for layout
         let mut header_height = header.get_height();
 
@@ -3664,10 +3665,10 @@ impl SetupScreen {
         // Start with first interactive item selected
         self.skip_to_interactive(settings, true);
 
-        // Track last update time for periodic scanning (like C htop checkRecalculation)
-        // Use Instant::now() - delay to trigger immediate first scan
-        let delay = std::time::Duration::from_millis(settings.delay as u64 * 100);
-        let mut last_update = std::time::Instant::now() - delay;
+        // Setup's own refresh timer, starting at the main screen's last
+        // refresh
+        let mut last_update = main_last_update;
+        let mut refreshed = None;
 
         // Track if we need to redraw
         let mut needs_redraw = true;
@@ -3676,30 +3677,25 @@ impl SetupScreen {
         crt.clear();
 
         loop {
-            // Check if we need to scan for new data (like C htop checkRecalculation)
-            let elapsed = last_update.elapsed();
-            if elapsed >= delay {
-                // Compute scan flags from current screen's fields for conditional /proc reads
-                #[cfg(target_os = "linux")]
-                {
-                    machine.scan_flags = ScanFlags::from_fields(&settings.current_screen().fields);
-                }
-
-                // Scan machine for updated system data
-                platform::scan(machine);
-                // In setup screen, we don't need merged command strings
-                machine.update_processes(
-                    None,
-                    "│",
-                    settings.highlight_changes,
-                    settings.highlight_delay_secs,
-                );
+            // The first scan comes when the main screen's next one would,
+            // never sooner: the data is fresh from it, and rates over a few
+            // milliseconds would be wildly magnified. (C htop scans as soon
+            // as Setup opens.) Delay may be changed here, so read it each
+            // time.
+            let delay = std::time::Duration::from_millis(u64::from(settings.delay) * 100);
+            if last_update.elapsed() >= delay {
+                // Only the system data: Setup shows no process list, and the
+                // process table is the table scanner's (the main screen asks
+                // it for a scan when Setup closes, if Setup refreshed)
+                machine.show_cpu_frequency = settings.show_cpu_frequency;
+                platform::scan_system(machine);
 
                 // Always update header meters to avoid gaps in graph meters
                 // This matches C htop's checkRecalculation() which always calls Header_updateData()
                 header.update(machine);
 
                 last_update = std::time::Instant::now();
+                refreshed = Some(last_update);
                 needs_redraw = true;
             }
 
@@ -3709,7 +3705,11 @@ impl SetupScreen {
                 needs_redraw = false;
             }
 
-            // Get input (may return ERR on halfdelay timeout)
+            // Wait for input until the next scan is due (the main screen's
+            // timeout may be far shorter or longer)
+            let remaining = delay.saturating_sub(last_update.elapsed());
+            // (rounded up, so it does not wake just before the scan is due)
+            crt.set_input_timeout_ms((remaining.as_micros().div_ceil(1000) as u64).max(1));
             let key = crt.getch();
 
             // Skip processing if no key (halfdelay timeout)
@@ -3788,6 +3788,7 @@ impl SetupScreen {
         if self.changed {
             let _ = settings.write();
         }
+        refreshed
     }
 }
 

@@ -171,12 +171,10 @@ from C htop's `Process_makeCommandStr` in ways that change ordinary output:
 
 Found by reviews in December 2026:
 
-- The Setup screen (F2) scans synchronously on the UI's `Machine`, whose
-  `monotonic_ms` and `prev_monotonic_ms` come from the table scanner's
-  snapshot. The scanner's `Machine` has its own `monotonic_origin`, so the
-  first Setup scan mixes two clocks: CPU%, I/O rates and context-switch
-  counts are computed over a wrong interval. Setup should scan with the
-  snapshot's clock, or keep its own previous time.
+- The Setup screen (F2) asks for no table scans, so the Tasks meter's counts
+  stand still while it is open, and the first refresh after it averages
+  per-process CPU% and I/O rates over the whole visit. It could ask the
+  table scanner for snapshots, as the main screen does.
 - Setup > Screens: the rename field always draws its cursor after the last
   character, though Left, Right, Home and End move it.
 - Setup > Screens: the screens and Active Columns lists never scroll, so
