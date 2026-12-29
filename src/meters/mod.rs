@@ -778,11 +778,11 @@ impl MeterType {
             "DiskIORate" => Some(Box::new(DiskIORateMeter::new())),
             "DiskIOTime" => Some(Box::new(DiskIOTimeMeter::new())),
             "FileDescriptors" => Some(Box::new(FileDescriptorsMeter::new())),
-            // GPU, Systemd, SystemdUser and the ZFS meters are stubs (TODO.md)
+            // GPU and the ZFS meters are stubs (TODO.md)
             "GPU" => Some(Box::new(GpuMeter::new())),
             "SELinux" => Some(Box::new(SELinuxMeter::new())),
             "Systemd" => Some(Box::new(SystemdMeter::new())),
-            "SystemdUser" => Some(Box::new(SystemdUserMeter::new())),
+            "SystemdUser" => Some(Box::new(SystemdMeter::user())),
             "ZFSARC" => Some(Box::new(ZfsArcMeter::new())),
             "ZFSCARC" => Some(Box::new(ZfsCompressedArcMeter::new())),
             name if name.starts_with("PressureStall") => {
@@ -911,6 +911,36 @@ pub fn draw_text_segments(crt: &mut Crt, x: i32, y: i32, segments: &[TextSegment
 
         let _ = win.attrset(reset_attr);
     });
+}
+
+/// Draw text segments from the area's left edge, cut off at its width (as C
+/// htop's text mode clips to the column), so a long text cannot run into
+/// the next column or wrap onto the row below
+pub fn draw_text_segments_clipped(crt: &mut Crt, area: MeterArea, segments: &[TextSegment]) {
+    let clipped = clip_segments(segments, area.width.max(0) as usize);
+    draw_text_segments(crt, area.x, area.y, &clipped);
+}
+
+/// The segments cut off after `width` characters
+fn clip_segments<'a>(segments: &[TextSegment<'a>], width: usize) -> Vec<TextSegment<'a>> {
+    let mut room = width;
+    let mut clipped = Vec::with_capacity(segments.len());
+    for seg in segments {
+        if room == 0 {
+            break;
+        }
+        let end = seg
+            .text
+            .char_indices()
+            .nth(room)
+            .map_or(seg.text.len(), |(i, _)| i);
+        room -= seg.text[..end].chars().count();
+        clipped.push(TextSegment {
+            text: &seg.text[..end],
+            attr: seg.attr,
+        });
+    }
+    clipped
 }
 
 /// Draw a bar meter with multiple colored segments and text overlay
@@ -1999,6 +2029,23 @@ impl Drop for TestDir {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn text_segments_are_clipped_to_the_width() {
+        let seg = |text| TextSegment { text, attr: 0 };
+        let texts = |segments: &[TextSegment]| -> Vec<String> {
+            segments.iter().map(|s| s.text.to_string()).collect()
+        };
+        let segments = [seg("Systemd: "), seg("rünning"), seg(" (0/1)")];
+        assert_eq!(
+            texts(&clip_segments(&segments, 100)),
+            ["Systemd: ", "rünning", " (0/1)"]
+        );
+        // Counted in characters, not bytes
+        assert_eq!(texts(&clip_segments(&segments, 11)), ["Systemd: ", "rü"]);
+        assert_eq!(texts(&clip_segments(&segments, 9)), ["Systemd: "]);
+        assert!(clip_segments(&segments, 0).is_empty());
+    }
     use std::thread;
     use std::time::Duration;
 

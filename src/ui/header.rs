@@ -7,7 +7,7 @@ use super::crt::{A_NORMAL, ColorElement};
 use crate::core::{HeaderLayout, Machine, Settings};
 use crate::meters::MeterArea;
 use crate::meters::meter_bg_scanner::{
-    MeterBackgroundScanner, MeterDataId, MeterDataMap, collect_meter_data_now,
+    MeterBackgroundScanner, MeterDataId, MeterDataMap, MeterDataUpdates, collect_meter_data_now,
 };
 use crate::meters::{Meter, MeterType};
 
@@ -36,9 +36,88 @@ pub struct Header {
     /// The latest background data for each kind, kept so that meters
     /// rebuilt by Setup show it at once
     bg_data: MeterDataMap,
+    /// The kinds of background data the meters want, as of the last update
+    wanted: Vec<MeterDataId>,
+    /// Kinds the last update found wanted that were not before
+    newly_wanted: Vec<MeterDataId>,
 }
 
 impl Header {
+    /// How often to look for results from the background collectors still
+    /// running (the main loop polls rather than waiting a whole refresh
+    /// delay), if any is
+    pub fn background_poll(&self) -> Option<std::time::Duration> {
+        self.bg_scanner.poll_interval()
+    }
+
+    /// Collect the data the meters want, on a refresh: the cheap kinds now,
+    /// the slow ones (a subprocess) in the background, unless running
+    /// already
+    pub fn start_background(&mut self) {
+        let ids = self.wanted.clone();
+        self.collect(&ids);
+    }
+
+    /// Collect only the kinds a meter just started wanting (one added in
+    /// Setup): the cheap ones now, so the meter has them on its first frame,
+    /// the slow ones in the background; the rest wait for the next refresh
+    pub fn start_new_background(&mut self) {
+        let ids = std::mem::take(&mut self.newly_wanted);
+        self.collect(&ids);
+    }
+
+    fn collect(&mut self, ids: &[MeterDataId]) {
+        let (cheap, slow): (Vec<_>, Vec<_>) = ids.iter().partition(|id| id.is_cheap());
+        if !cheap.is_empty() && self.keep_background_results(collect_meter_data_now(&cheap)) {
+            self.merge_background_results();
+        }
+        if !slow.is_empty() {
+            self.bg_scanner.start_scan(slow);
+        }
+    }
+
+    /// Keep the background results that arrived. Returns whether any
+    /// changed what is kept.
+    fn store_background_results(&mut self) -> bool {
+        match self.bg_scanner.try_take_results() {
+            Some(updates) => self.keep_background_results(updates),
+            None => false,
+        }
+    }
+
+    /// Keep collected data. Returns whether any changed what is kept.
+    fn keep_background_results(&mut self, updates: MeterDataUpdates) -> bool {
+        let mut changed = false;
+        for (id, data) in updates {
+            // A meter removed while its collector ran wants nothing now
+            if !self.wanted.contains(&id) {
+                continue;
+            }
+            // Data a collector no longer returns (a battery that went away)
+            // is dropped here; its meter keeps showing the last of it
+            match data {
+                Some(data) if self.bg_data.get(&id) == Some(&data) => {}
+                Some(data) => {
+                    self.bg_data.insert(id, data);
+                    changed = true;
+                }
+                None => changed |= self.bg_data.remove(&id).is_some(),
+            }
+        }
+        changed
+    }
+
+    /// Give the meters the background results that arrived since the last
+    /// update, for the main loop between updates. Returns whether any data
+    /// changed, so the header needs drawing.
+    pub fn take_background_results(&mut self) -> bool {
+        let changed = self.store_background_results();
+        if changed {
+            self.merge_background_results();
+        }
+        changed
+    }
+
     /// Give each meter the latest background data of its kind
     fn merge_background_results(&mut self) {
         for column in &mut self.columns {
@@ -68,6 +147,8 @@ impl Header {
             header_margin,
             bg_scanner: MeterBackgroundScanner::new(),
             bg_data: MeterDataMap::new(),
+            wanted: Vec::new(),
+            newly_wanted: Vec::new(),
         }
     }
 
@@ -153,31 +234,15 @@ impl Header {
 
     /// Update meter data using background scanner pattern
     ///
-    /// 1. Merge any completed background results into meters
-    /// 2. Update meters with fast data from Machine (parallel)
-    /// 3. Start background scan for expensive meter data
+    /// 1. Note the expensive data the meters want; collecting it is
+    ///    start_background's job, on a refresh (start_new_background's for
+    ///    a meter just added)
+    /// 2. Merge any completed background results into meters
+    /// 3. Update meters with fast data from Machine
     pub fn update(&mut self, machine: &Machine) {
-        // 1. Keep the background results that arrived since the last update
-        if let Some(bg_results) = self.bg_scanner.try_take_results() {
-            // The latest scan replaces what came before: data a collector no
-            // longer returns (a battery that went away) is not kept
-            self.bg_data = bg_results;
-        }
-        // Meters get it before their update, so anything they compute from
-        // it is current; meters added since get theirs in step 3
-        self.merge_background_results();
-
-        // 2. Update all meters from the already-scanned Machine data. This is a
-        // few microseconds of in-memory work, so it runs inline: handing it to
-        // the rayon pool made it queue behind the background process scan
-        // that the table scan has just started there.
-        for column in &mut self.columns {
-            for meter in column {
-                meter.update(machine);
-            }
-        }
-
-        // 3. Collect IDs of meters that need expensive data and start background scan
+        // 1. Note the kinds of expensive data the meters want (collected by
+        // start_background, on a refresh). Data no meter wants is forgotten,
+        // so a meter added again later does not start from an old reading.
         let mut requested: Vec<MeterDataId> = Vec::new();
         for column in &self.columns {
             for meter in column {
@@ -188,23 +253,28 @@ impl Header {
                 }
             }
         }
-        // Forget data no meter wants, so a meter added again later does not
-        // start from an old reading
         self.bg_data.retain(|id, _| requested.contains(id));
-        // Cheap data not collected yet (at startup, or a meter just added
-        // in Setup) is read now, so the meter has it on its first frame;
-        // slow data (a subprocess) and later updates come from the background
-        let unseen: Vec<MeterDataId> = requested
+        self.newly_wanted = requested
             .iter()
             .copied()
-            .filter(|id| id.is_cheap() && !self.bg_data.contains_key(id))
+            .filter(|id| !self.wanted.contains(id))
             .collect();
-        if !unseen.is_empty() {
-            self.bg_data.extend(collect_meter_data_now(&unseen));
-        }
+        self.wanted = requested;
+
+        // 2. Keep the background results that arrived since the last update
+        // (for the kinds wanted now), and give each meter the latest data of
+        // its kind (a meter Setup rebuilt gets what its predecessor had)
+        self.store_background_results();
         self.merge_background_results();
-        if !requested.is_empty() {
-            self.bg_scanner.start_scan(requested);
+
+        // 3. Update all meters from the already-scanned Machine data. This is a
+        // few microseconds of in-memory work, so it runs inline: handing it to
+        // the rayon pool made it queue behind the background process scan
+        // that the table scan has just started there.
+        for column in &mut self.columns {
+            for meter in column {
+                meter.update(machine);
+            }
         }
 
         // Recalculate height since CPU meter height depends on CPU count
@@ -296,5 +366,46 @@ impl Header {
             .get(column)
             .and_then(|col| col.get(index))
             .map(|meter| meter.supported_modes())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::meters::meter_bg_scanner::MeterExpensiveData;
+    use crate::meters::{SelinuxState, SystemdManager, SystemdState};
+
+    fn header() -> Header {
+        Header::new(&Machine::default(), HeaderLayout::OneColumn100, false)
+    }
+
+    #[test]
+    fn only_changed_background_data_needs_a_redraw() {
+        let mut h = header();
+        let id = MeterDataId::SELinux;
+        h.wanted = vec![id];
+        let enforcing = Some(MeterExpensiveData::SELinux(SelinuxState::Enforcing));
+        h.bg_scanner.push_result(id, enforcing.clone());
+        assert!(h.take_background_results());
+        // The same again changes nothing
+        h.bg_scanner.push_result(id, enforcing);
+        assert!(!h.take_background_results());
+        // Nothing any more drops it
+        h.bg_scanner.push_result(id, None);
+        assert!(h.take_background_results());
+        assert!(!h.bg_data.contains_key(&id));
+    }
+
+    #[test]
+    fn data_for_a_removed_meter_is_not_kept() {
+        let mut h = header();
+        let id = MeterDataId::Systemd(SystemdManager::User);
+        // No meter wants it (removed while its collector ran)
+        h.bg_scanner.push_result(
+            id,
+            Some(MeterExpensiveData::Systemd(SystemdState::default())),
+        );
+        assert!(!h.take_background_results());
+        assert!(h.bg_data.is_empty());
     }
 }

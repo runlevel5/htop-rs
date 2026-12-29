@@ -9,7 +9,7 @@ described in [IMPROVEMENTS.md](IMPROVEMENTS.md) and
 ## Unimplemented Meters
 
 The following meters have stub implementations that display "Not implemented".
-Total: **5 meters** in 3 files.
+Total: **3 meters** in 2 files.
 
 ### Cross-platform meters (1)
 
@@ -17,18 +17,15 @@ Total: **5 meters** in 3 files.
 |-------|------|-------------|
 | GPU | `gpu_meter.rs` | GPU utilization (requires driver-specific code) |
 
-### Linux-only meters (4)
+### Linux-only meters (2)
 
 | Meter | File | Description |
 |-------|------|-------------|
-| Systemd | `systemd_meter.rs` | Systemd system state |
-| SystemdUser | `systemd_meter.rs` | Systemd user session state |
 | ZFSARC | `zfs_arc_meter.rs` | ZFS ARC cache statistics |
 | ZFSCARC | `zfs_arc_meter.rs` | ZFS Compressed ARC stats |
 
 ### Implementation notes
 
-- **Systemd meters** require D-Bus or parsing systemctl output
 - **ZFS meters** require `/proc/spl/kstat/zfs/arcstats` (ZFS on Linux)
 - **GPU meter** is complex due to driver-specific interfaces (see GPU metrics section below)
 - **Colours**: every colour comes from a semantic role in `src/ui/palette.rs`.
@@ -38,9 +35,12 @@ Total: **5 meters** in 3 files.
   used them. (PSI's three averages use the existing recency roles,
   `value_strong`, `value` and `value_weak`, as C htop's colours match the
   load averages' in every scheme.)
-- Slow reads belong in the background scanners (`platform/bg_scanner.rs`,
-  `meters/meter_bg_scanner.rs`), which run on the rayon pool. Nothing that
-  touches the filesystem should run in a meter's `update()`.
+- Meter data beyond the Machine's scan goes through
+  `meters/meter_bg_scanner.rs`: a few small /proc or /sys reads are a cheap
+  kind, read by the header at each refresh; anything that runs a command or
+  may block is a slow kind, run on a thread of its own (`run_command` adds a
+  timeout). Nothing that touches the filesystem should run in a meter's
+  `update()`. Per-process expensive reads go through `platform/bg_scanner.rs`.
 
 ## Unimplemented Columns
 
@@ -164,6 +164,17 @@ exists. C htop draws macOS's launchd (ppid 0) under kernel_task (PID 0).
 Here both are kernel threads, hidden by default, and following C htop would
 draw the whole tree a level deep under two hidden rows.
 
+The Systemd meters read `systemctl show`, C htop's fallback; C htop first
+asks systemd over D-Bus through libsystemd. With `--readonly`, which runs no
+commands, they show N/A, where C htop still reads them over D-Bus. The
+same holds for the macOS battery, which comes from `pmset` here and from
+IOKit in C htop.
+
+`Settings::readonly` means both `--readonly` and "the config file cannot be
+written", so an unwritable htoprc also disables killing and renicing. The
+meters use a separate process-wide flag for `--readonly` alone; the field
+should be split.
+
 ## Known Issues
 
 - **Kitty keyboard protocol**: htop-rs has known compatibility issues with
@@ -178,6 +189,9 @@ Found by reviews in December 2026:
   stand still while it is open, and the first refresh after it averages
   per-process CPU% and I/O rates over the whole visit. It could ask the
   table scanner for snapshots, as the main screen does.
+- Text-mode meters run past a narrow column into the next one (or wrap at
+  the screen's edge); only the Systemd meters are clipped to their width,
+  with `draw_text_segments_clipped`. C htop clips every text meter.
 - Setup > Screens: the screens and Active Columns lists never scroll, so
   items past the panel's height can be neither seen nor clicked (nor a
   column dropped last by clicking below a full list).

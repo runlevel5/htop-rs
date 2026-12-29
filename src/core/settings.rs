@@ -381,6 +381,20 @@ impl Default for ScreenSettings {
     }
 }
 
+/// Set by --readonly: nothing that changes the system, and no commands run
+/// for meters (as C htop's Settings_isReadonly)
+static READONLY_MODE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Enter --readonly mode, for the whole process
+pub fn set_readonly_mode() {
+    READONLY_MODE.store(true, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// Whether --readonly was given
+pub fn readonly_mode() -> bool {
+    READONLY_MODE.load(std::sync::atomic::Ordering::Relaxed)
+}
+
 /// Main settings structure
 #[derive(Debug, Clone)]
 pub struct Settings {
